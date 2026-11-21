@@ -54,15 +54,17 @@ Wszystko robi się jednym **klawiszem dimmera** — domyślnie **prawy Ctrl**
 | Prawy Ctrl (przytrzymaj) | chwilowo odwróć: gdy włączone — zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę |
 | Prawy Ctrl + 1…9 | wybierz profil (i włącz) |
 | Prawy Ctrl + przeciągnij myszą (lewy przycisk) | rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej |
-| Prawy Ctrl + kółko | wysokość (w trybie „aktywne okno” — siła przyciemnienia) |
-| Prawy Ctrl + Shift + kółko | szerokość (w linijce — siła przyciemnienia) |
-| Prawy Ctrl + M | następny tryb: prostokąt → linijka → aktywne okno |
+| Prawy Ctrl + kółko | wysokość; w trybie tekstu: w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy; w „aktywnym oknie” — siła przyciemnienia |
+| Prawy Ctrl + Shift + kółko | szerokość (w linijce i trybie tekstu — siła przyciemnienia) |
+| Prawy Ctrl + ↓ / ↑ | tryb tekstu: następna / poprzednia linia, zdanie albo akapit — bez ruszania myszą |
+| Prawy Ctrl + M | następny tryb: prostokąt → linijka → tekst pod myszką → aktywne okno |
 | Prawy Ctrl + B | blokada osi — prostokąt rusza się tylko w pionie |
 | Prawy Ctrl + P | przypnij jasny fragment w miejscu / odepnij |
 | Lewy klik na ikonie | włącz / wyłącz |
 
 M, B, P, kółko i przeciąganie działają tylko wtedy, gdy przyciemnienie jest włączone —
-inaczej Ctrl+B/M/P i Ctrl+klik działają w programach normalnie. Inne kombinacje
+inaczej Ctrl+B/M/P i Ctrl+klik działają w programach normalnie. Strzałki działają tylko
+w trybie tekstu (inaczej Ctrl+strzałki skaczą o słowo, jak zwykle). Inne kombinacje
 z prawym Ctrl (np. Ctrl+C) zawsze działają normalnie. Zmiany rozmiaru zapisują się
 w aktywnym profilu.
 
@@ -70,7 +72,29 @@ w aktywnym profilu.
 
 - **Prostokąt** — jasny prostokąt podąża za myszką.
 - **Linijka** — poziomy pas na szerokość aktywnego okna (gdy kursor jest poza nim — okna pod kursorem).
+- **Tekst pod myszką** — Dimmer rozpoznaje tekst na ekranie (OCR) i rozjaśnia **linię**,
+  **zdanie** albo **akapit** pod kursorem. Działa w każdym programie: przeglądarka, Claude,
+  PDF-y, Word, slajdy, skany, wideo. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt;
+  gdy przesuniesz kursor na margines, zostaje ostatni fragment. Po przewinięciu strony
+  podświetlenie samo przeskakuje na tekst pod kursorem (po ok. 0,5 s).
 - **Aktywne okno** — jasne tylko okno, w którym pracujesz.
+
+### Jak działa rozpoznawanie tekstu
+
+- Używa wbudowanego OCR Windows (język polski, jeśli jest zainstalowany) — **wszystko dzieje się
+  lokalnie**, nic nie jest wysyłane do internetu.
+- Rozpoznawany jest fragment ekranu ok. 1800×1100 px wokół kursora (ok. 0,1 s). Ruch myszy
+  w tym obszarze nie wymaga ponownego OCR; nowy OCR rusza, gdy kursor wyjedzie dalej, gdy
+  przewiniesz stronę albo gdy zmieni się tekst obok podświetlenia. Drobne animacje (kręciołek,
+  zegar, migający kursor) nie uruchamiają OCR, żeby oszczędzać procesor.
+- Akapity i zdania są wyliczane z położenia linii i interpunkcji (z listą skrótów typu „np.”,
+  „m.in.”, „dr”), więc przy nietypowym układzie (tabele, kilka kolumn blisko siebie) mogą się
+  czasem pomylić.
+- Przyciemnienie jest wyłączone ze zrzutów ekranu i udostępniania ekranu (inaczej OCR
+  widziałby je zamiast tekstu). Efekt uboczny: na zrzutach ekranu (Win+Shift+S) i podczas
+  udostępniania ekranu przyciemnienia nie widać.
+- Diagnostyka: `Dimmer.exe --ocr-debug X Y FOLDER` zapisuje obrazek z zaznaczonymi liniami,
+  akapitami i zdaniem w punkcie (X, Y) oraz raport tekstowy.
 
 ## Ustawienia i profile
 
@@ -86,7 +110,9 @@ Wymiary są w pikselach logicznych (przy skalowaniu 125% wartość 100 = 125 px 
 | Pole profilu | Znaczenie | Przykład |
 |---|---|---|
 | `name` | nazwa | `"Linijka"` |
-| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `ActiveWindow` | `"Ruler"` |
+| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `Text` (tekst pod myszką), `ActiveWindow` | `"Ruler"` |
+| `textUnit` | tryb tekstu: `Line` (linia), `Sentence` (zdanie), `Paragraph` (akapit) | `"Paragraph"` |
+| `textPadding` | tryb tekstu: margines wokół podświetlonego tekstu | `6` |
 | `width`, `height` | rozmiar jasnego fragmentu | `760`, `200` |
 | `offsetX`, `offsetY` | przesunięcie względem kursora (np. żeby kursor nie zasłaniał tekstu) | `0`, `-40` |
 | `cornerRadius` | zaokrąglenie rogów | `18` |
@@ -124,8 +150,9 @@ Dziennik błędów: `%APPDATA%\Dimmer\dimmer.log`.
 1. ✅ Rdzeń: nakładka GPU, prostokąt / linijka / aktywne okno, wygląd, płynny ruch,
    blokada osi, przypinanie, klawisz dimmera, profile w JSON, zasobnik, wiele monitorów.
 2. ✅ Okno ustawień z podglądem na żywo, rozciąganie fragmentu myszą.
-3. Automatyczne podświetlanie akapitu / linii / zdania / elementu pod myszką
-   (UI Automation + OCR Windows), przesuwanie linia po linii strzałkami.
+3. ✅ Tekst pod myszką: linia / zdanie / akapit (OCR Windows), przechodzenie strzałkami.
+   Do zrobienia: tryb „element” (obrazek, tabela, ramka) przez UI Automation i dokładniejsze
+   granice tekstu w przeglądarce / Wordzie.
 4. Wiele przypiętych okienek, timer Pomodoro, rozmycie tła.
 
 ## Struktura kodu
@@ -142,4 +169,5 @@ src/Dimmer/
   Input/                  haki klawiatury i myszy, klawisz dimmera
   UI/                     podpowiedzi na ekranie, ikona
   UI/Settings/            okno ustawień (WPF, motyw Fluent z Windows 11)
+  Text/                   tekst pod myszką: zrzut ekranu, OCR, linie → akapity → zdania, wątek w tle
 ```

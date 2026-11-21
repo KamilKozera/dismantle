@@ -27,7 +27,7 @@ public partial class SettingsWindow : Window
     private Profile? _selected;
     private bool _loading;
 
-    internal SettingsWindow(ConfigStore store, FocusController controller, Action onGeneralChanged, Action<AppConfig> onConfigReplaced)
+    internal SettingsWindow(ConfigStore store, FocusController controller, Action onGeneralChanged, Action<AppConfig> onConfigReplaced, string ocrStatus)
     {
         _store = store;
         _controller = controller;
@@ -46,7 +46,13 @@ public partial class SettingsWindow : Window
         FillCombo(ModeBox,
             (FocusMode.Spotlight, "Prostokąt za myszką"),
             (FocusMode.Ruler, "Linijka do czytania"),
+            (FocusMode.Text, "Tekst pod myszką (linia / zdanie / akapit)"),
             (FocusMode.ActiveWindow, "Tylko aktywne okno"));
+        FillCombo(TextUnitBox,
+            (TextUnit.Line, "Linia"),
+            (TextUnit.Sentence, "Zdanie"),
+            (TextUnit.Paragraph, "Akapit"));
+        OcrStatusText.Text = $"Rozpoznawanie tekstu (OCR Windows): {ocrStatus}. Działa lokalnie, nic nie jest wysyłane do internetu.";
         FillCombo(AxisBox,
             (AxisLock.None, "Brak — ruch w każdą stronę"),
             (AxisLock.Vertical, "Tylko w pionie"),
@@ -130,7 +136,7 @@ public partial class SettingsWindow : Window
                 var p = cfg.Profiles[i];
                 var panel = new StackPanel { Margin = new Thickness(2, 3, 2, 3) };
                 panel.Children.Add(new TextBlock { Text = $"{i + 1}.  {p.Name}", FontSize = 14 });
-                panel.Children.Add(new TextBlock { Text = Profile.ModeName(p.Mode), FontSize = 12, Opacity = 0.65, Margin = new Thickness(22, 0, 0, 0) });
+                panel.Children.Add(new TextBlock { Text = p.DisplayDescription, FontSize = 12, Opacity = 0.65, Margin = new Thickness(22, 0, 0, 0) });
                 ProfileList.Items.Add(new ListBoxItem { Content = panel, Tag = p });
             }
             if (_selected is not null)
@@ -172,6 +178,8 @@ public partial class SettingsWindow : Window
             SelectCombo(AxisBox, p.AxisLock);
             SelectCombo(MonitorsBox, p.Monitors);
             SelectCombo(RulerSpanBox, p.RulerSpan);
+            SelectCombo(TextUnitBox, p.TextUnit);
+            TextPaddingRow.SetSilently(p.TextPadding);
         }
         finally
         {
@@ -204,18 +212,22 @@ public partial class SettingsWindow : Window
     {
         var mode = _selected?.Mode ?? FocusMode.Spotlight;
         bool spotlight = mode == FocusMode.Spotlight;
-        bool follows = mode != FocusMode.ActiveWindow;
-        WidthRow.IsEnabled = spotlight;
-        HeightRow.IsEnabled = follows;
+        bool text = mode == FocusMode.Text;
+        bool follows = mode is FocusMode.Spotlight or FocusMode.Ruler;
+        WidthRow.IsEnabled = spotlight || text;
+        HeightRow.IsEnabled = follows || text;
         OffsetXRow.IsEnabled = spotlight;
         OffsetYRow.IsEnabled = follows;
-        DeadZoneRow.IsEnabled = follows;
+        DeadZoneRow.IsEnabled = follows || text;
         AxisBox.IsEnabled = follows;
         RulerSpanBox.IsEnabled = mode == FocusMode.Ruler;
+        TextSection.IsEnabled = text;
+        TextSection.Opacity = text ? 1 : 0.55;
         ModeHint.Text = mode switch
         {
             FocusMode.Spotlight => "Jasny prostokąt podąża za myszką. Rozmiar zmienisz też bez okna: prawy Ctrl + przeciągnij myszą.",
             FocusMode.Ruler => "Poziomy pas na szerokość okna — idealny do czytania linijka po linijce. Wysokość: prawy Ctrl + kółko.",
+            FocusMode.Text => "Dimmer rozpoznaje tekst na ekranie i rozjaśnia linię, zdanie albo akapit pod kursorem — w każdym programie, także w PDF-ach i na slajdach. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt (rozmiar niżej).",
             _ => "Jasne zostaje tylko okno, w którym pracujesz. Siła przyciemnienia: prawy Ctrl + kółko.",
         };
     }
@@ -238,12 +250,13 @@ public partial class SettingsWindow : Window
             (key, "krótko — włącz / wyłącz przyciemnianie"),
             ($"{key} (przytrzymaj)", "zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę"),
             ($"{key} + 1…9", "wybierz profil (i włącz)"),
-            ($"{key} + M", "następny tryb: prostokąt → linijka → aktywne okno"),
+            ($"{key} + M", "następny tryb: prostokąt → linijka → tekst pod myszką → aktywne okno"),
+            ($"{key} + ↓ / ↑", "tekst pod myszką: następna / poprzednia linia, zdanie albo akapit (bez ruszania myszą)"),
             ($"{key} + B", "blokada osi — prostokąt rusza się tylko w pionie"),
             ($"{key} + P", "przypnij jasny fragment w miejscu / odepnij"),
             ($"{key} + przeciągnij myszą", "rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej"),
-            ($"{key} + kółko", "wysokość (w trybie „aktywne okno” — siła przyciemnienia)"),
-            ($"{key} + Shift + kółko", "szerokość (w linijce — siła przyciemnienia)"),
+            ($"{key} + kółko", "wysokość; w trybie tekstu: w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy; w „aktywnym oknie” — siła przyciemnienia"),
+            ($"{key} + Shift + kółko", "szerokość (w linijce i trybie tekstu — siła przyciemnienia)"),
             ("Lewy klik na ikonie", "włącz / wyłącz"),
         ];
 
@@ -333,6 +346,13 @@ public partial class SettingsWindow : Window
         BorderColorRow.ValueCommitted += (_, v) => EditProfile(p => p.BorderColor = v);
         SmoothingRow.ValueCommitted += (_, v) => EditProfile(p => p.Smoothing = v / 1000.0);
         DeadZoneRow.ValueCommitted += (_, v) => EditProfile(p => p.DeadZone = v);
+        TextPaddingRow.ValueCommitted += (_, v) => EditProfile(p => p.TextPadding = v);
+        TextUnitBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || TextUnitBox.SelectedItem is not ComboBoxItem { Tag: TextUnit u }) return;
+            EditProfile(p => p.TextUnit = u);
+            RefreshList();
+        };
         AxisBox.SelectionChanged += (_, _) =>
         {
             if (AxisBox.SelectedItem is ComboBoxItem { Tag: AxisLock a }) EditProfile(p => p.AxisLock = a);

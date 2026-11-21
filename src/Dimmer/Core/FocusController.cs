@@ -1,5 +1,6 @@
 using Dimmer.Config;
 using Dimmer.Native;
+using Dimmer.Text;
 
 namespace Dimmer.Core;
 
@@ -22,23 +23,27 @@ public sealed class FrameState
 }
 
 /// <summary>
-/// Stan dimmera: włączony/wyłączony, aktywny profil, tryb, wygładzony prostokąt.
+/// Stan dimmera: włączony/wyłączony, aktywny profil, tryb, wygładzone jasne okienka.
 /// Metody wywołuje wątek UI (skróty, ustawienia), a Update — wątek renderujący; wszystko pod jedną blokadą.
 /// </summary>
 public sealed class FocusController
 {
+    private const int MaxHoles = 8;
+
     private readonly object _lock = new();
     private readonly HashSet<IntPtr> _ownWindows = new();
     private readonly List<IntPtr> _brightWindows = new();
     private AppConfig _config;
     private Profile _profile;
     private IReadOnlyList<MonitorInfo> _monitors = [];
+    private Func<TextSelection?>? _textSource;
 
     private bool _enabled;
     private bool _invertHeld;
     private FocusMode _mode;
     private AxisLock _axisLock;
     private bool _frozen;
+    private double _unitWheel;
 
     // Ostatnio zastosowane wartości z profilu (żeby wykryć zmianę w ustawieniach)
     private FocusMode _syncedMode;
@@ -54,8 +59,8 @@ public sealed class FocusController
     private double _visibility;
     private float[] _monitorFactors = [];
     private bool _hasRect;
-    private RectD _current;
-    private RectD _target;
+    private List<Hole> _current = new();
+    private List<Hole> _target = new();
     private double _anchorX, _anchorY;
     private bool _hasAnchor;
     private double _lockX, _lockY;
@@ -84,6 +89,29 @@ public sealed class FocusController
 
     /// <summary>Czy w obecnym trybie da się zmieniać rozmiar myszą.</summary>
     public bool CanResize { get { lock (_lock) return _mode is FocusMode.Spotlight or FocusMode.Ruler; } }
+
+    /// <summary>Czy działa tryb "tekst pod myszką" (wtedy strzałki przechodzą po tekście).</summary>
+    public bool IsTextModeVisible { get { lock (_lock) return _mode == FocusMode.Text && (_enabled ^ _invertHeld); } }
+
+    // ---------------- Tekst pod myszką ----------------
+
+    internal void SetTextSource(Func<TextSelection?> source)
+    {
+        lock (_lock) _textSource = source;
+    }
+
+    /// <summary>Dla wątku OCR: czy ma pracować i z jakimi ustawieniami.</summary>
+    internal TextRequest GetTextRequest()
+    {
+        lock (_lock)
+        {
+            bool active = _mode == FocusMode.Text && (_enabled ^ _invertHeld) && !_frozen && _monitors.Count > 0;
+            return new TextRequest(active, _profile.TextUnit, _profile.TextPadding, _monitors);
+        }
+    }
+
+    /// <summary>Wątek OCR znalazł nowy fragment — narysuj go.</summary>
+    public void NotifyTextChanged() => Changed?.Invoke();
 
     // ---------------- Zmiany stanu (z wątku UI) ----------------
 
@@ -222,7 +250,8 @@ public sealed class FocusController
             _mode = _mode switch
             {
                 FocusMode.Spotlight => FocusMode.Ruler,
-                FocusMode.Ruler => FocusMode.ActiveWindow,
+                FocusMode.Ruler => FocusMode.Text,
+                FocusMode.Text => FocusMode.ActiveWindow,
                 _ => FocusMode.Spotlight,
             };
             _frozen = false;
@@ -274,20 +303,30 @@ public sealed class FocusController
     }
 
     /// <summary>
-    /// Kółko myszy z klawiszem dimmera. Zwraca opis zmiany do pokazania na ekranie.
+    /// Kółko myszy z klawiszem dimmera. Zwraca opis zmiany do pokazania na ekranie (albo null, gdy nic się nie zmieniło).
     /// </summary>
-    public string AdjustWithWheel(double notches, bool shift)
+    public string? AdjustWithWheel(double notches, bool shift)
     {
-        string result;
+        string? result;
         lock (_lock)
         {
             var p = _profile;
             double factor = Math.Pow(1.1, notches);
-            bool opacity = _mode == FocusMode.ActiveWindow || (shift && _mode == FocusMode.Ruler);
+            bool opacity = _mode == FocusMode.ActiveWindow || (shift && _mode is FocusMode.Ruler or FocusMode.Text);
             if (opacity)
             {
                 p.DimOpacity = Math.Clamp(Math.Round(p.DimOpacity + 0.05 * notches, 2), 0.05, 1.0);
                 result = $"Przyciemnienie: {p.DimOpacity * 100:0}%";
+            }
+            else if (_mode == FocusMode.Text)
+            {
+                // Kółko w górę — większy kawałek tekstu (linia → zdanie → akapit), w dół — mniejszy.
+                _unitWheel += notches;
+                if (Math.Abs(_unitWheel) < 0.9) return null;
+                int step = Math.Sign(_unitWheel);
+                _unitWheel = 0;
+                p.TextUnit = (TextUnit)Math.Clamp((int)p.TextUnit + step, (int)TextUnit.Line, (int)TextUnit.Paragraph);
+                result = $"Podświetlaj: {Profile.UnitName(p.TextUnit)}";
             }
             else if (shift)
             {
@@ -314,20 +353,21 @@ public sealed class FocusController
     {
         lock (_lock)
         {
-            if (_mode is not (FocusMode.Spotlight or FocusMode.Ruler) || !_hasRect || _monitors.Count == 0) return false;
+            if (_mode is not (FocusMode.Spotlight or FocusMode.Ruler) || !_hasRect || _current.Count == 0 || _monitors.Count == 0) return false;
+            var cur = _current[0].Rect;
             Win32.GetCursorPos(out var c);
             _resizing = true;
             _resizeStartX = c.X;
             _resizeStartY = c.Y;
             _resizeStartW = _profile.Width;
             _resizeStartH = _profile.Height;
-            _resizeCX = _current.CenterX;
-            _resizeCY = _current.CenterY;
-            _resizeSpanLeft = _current.Left;
-            _resizeSpanRight = _current.Right;
+            _resizeCX = cur.CenterX;
+            _resizeCY = cur.CenterY;
+            _resizeSpanLeft = cur.Left;
+            _resizeSpanRight = cur.Right;
             _resizeScale = Monitors.FromPoint(_monitors, _resizeCX, _resizeCY).Scale;
-            _resizeSignX = c.X < _resizeCX - _current.Width * 0.125 ? -1 : 1;
-            _resizeSignY = c.Y < _resizeCY - _current.Height * 0.125 ? -1 : 1;
+            _resizeSignX = c.X < _resizeCX - cur.Width * 0.125 ? -1 : 1;
+            _resizeSignY = c.Y < _resizeCY - cur.Height * 0.125 ? -1 : 1;
         }
         Changed?.Invoke();
         return true;
@@ -382,12 +422,14 @@ public sealed class FocusController
             Win32.GetCursorPos(out var cursor);
             var cursorMonitor = Monitors.FromPoint(_monitors, cursor.X, cursor.Y);
             double scale = cursorMonitor.Scale;
-
+            double radius = p.CornerRadius * scale;
             bool animating = _visibility > 0 && _visibility < 1;
+
+            // 1. Dokąd mają trafić jasne okienka
             if (_resizing)
             {
-                _target = ComputeResizeTarget(p, cursor);
-                _current = _target; // bez opóźnienia — krawędź ma iść za kursorem
+                _target = [new Hole(ComputeResizeTarget(p, cursor), p.CornerRadius * _resizeScale)];
+                _current = [.. _target]; // bez opóźnienia — krawędź ma iść za kursorem
                 _hasRect = true;
                 scale = _resizeScale;
             }
@@ -395,37 +437,63 @@ public sealed class FocusController
             {
                 if (!_frozen || !_hasRect)
                 {
-                    if (TryComputeTarget(p, cursor, cursorMonitor, scale, out var target))
-                        _target = target;
-                    else if (!_hasRect)
-                        _target = cursorMonitor.Bounds;
+                    var targets = new List<Hole>(3);
+                    if (_mode == FocusMode.Text)
+                    {
+                        var sel = _textSource?.Invoke();
+                        if (sel is not null)
+                        {
+                            foreach (var r in sel.Rects) targets.Add(new Hole(r, radius));
+                        }
+                        else
+                        {
+                            // Pod kursorem nie ma tekstu (albo OCR jeszcze liczy) — zwykły prostokąt.
+                            UpdateAnchor(cursor, p.DeadZone * scale);
+                            targets.Add(new Hole(RectD.FromCenter(_anchorX, _anchorY, p.Width * scale, p.Height * scale), radius));
+                        }
+                    }
+                    else if (TryComputeTarget(p, cursor, cursorMonitor, scale, out var target))
+                    {
+                        targets.Add(new Hole(target, radius));
+                    }
+
+                    if (targets.Count > 0) _target = targets;
+                    else if (!_hasRect) _target = [new Hole(cursorMonitor.Bounds, 0)];
                 }
 
-                if (!_hasRect || _snapNext)
+                // 2. Płynne przejście (gdy liczba okienek ta sama), inaczej od razu
+                if (!_hasRect || _snapNext || _current.Count != _target.Count)
                 {
-                    _current = _target;
+                    _current = [.. _target];
                     _hasRect = true;
                     _snapNext = false;
                 }
-                else if (!_current.CloseTo(_target, 0.25))
-                {
-                    double k = p.Smoothing <= 0 ? 1 : 1 - Math.Exp(-dt / p.Smoothing);
-                    _current = _current.Lerp(_target, k);
-                    if (_current.CloseTo(_target, 0.25)) _current = _target;
-                    else animating = true;
-                }
                 else
                 {
-                    _current = _target;
+                    double k = p.Smoothing <= 0 ? 1 : 1 - Math.Exp(-dt / p.Smoothing);
+                    for (int i = 0; i < _current.Count; i++)
+                    {
+                        var c = _current[i].Rect;
+                        var t = _target[i].Rect;
+                        if (c.CloseTo(t, 0.25))
+                        {
+                            _current[i] = _target[i];
+                            continue;
+                        }
+                        var next = c.Lerp(t, k);
+                        if (next.CloseTo(t, 0.25)) next = t;
+                        else animating = true;
+                        _current[i] = new Hole(next, _target[i].CornerRadius);
+                    }
                 }
             }
 
-            frame.Holes.Add(new Hole(_current, p.CornerRadius * scale));
+            frame.Holes.AddRange(_current.Take(MaxHoles));
 
             // Okna, które zawsze mają być jasne (np. ustawienia)
             foreach (var hwnd in _brightWindows)
             {
-                if (frame.Holes.Count >= 8) break;
+                if (frame.Holes.Count >= MaxHoles) break;
                 if (TryGetWindowBounds(hwnd, out var r, allowOwn: true))
                 {
                     var m = Monitors.FromPoint(_monitors, r.CenterX, r.CenterY);

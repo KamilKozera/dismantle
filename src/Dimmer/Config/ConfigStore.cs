@@ -71,8 +71,10 @@ public sealed class ConfigStore : IDisposable
             try
             {
                 var text = File.ReadAllText(FilePath);
-                Config = Parse(text);
+                Config = Parse(text, out bool migrated);
                 _lastWrittenText = text;
+                // Starsza wersja pliku (np. bez profilu "tekst pod myszką") — zapisz od razu po uzupełnieniu.
+                if (migrated) Save();
             }
             catch (Exception ex)
             {
@@ -130,10 +132,14 @@ public sealed class ConfigStore : IDisposable
         return Config;
     }
 
-    private static AppConfig Parse(string text)
+    private static AppConfig Parse(string text) => Parse(text, out _);
+
+    private static AppConfig Parse(string text, out bool migrated)
     {
         var cfg = JsonSerializer.Deserialize<AppConfig>(text, JsonOptions) ?? throw new InvalidDataException("Pusty plik konfiguracji.");
+        int version = cfg.Version;
         cfg.Normalize();
+        migrated = cfg.Version != version;
         return cfg;
     }
 

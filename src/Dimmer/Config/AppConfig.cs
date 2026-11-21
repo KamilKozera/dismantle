@@ -3,7 +3,9 @@ namespace Dimmer.Config;
 /// <summary>Cała konfiguracja aplikacji (zapisywana w %APPDATA%\Dimmer\config.json).</summary>
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 1;
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
 
     /// <summary>Nazwa aktywnego profilu.</summary>
     public string ActiveProfile { get; set; } = "Prostokąt";
@@ -40,6 +42,15 @@ public sealed class AppConfig
         Profiles ??= [];
         Profiles.RemoveAll(p => p is null);
         if (Profiles.Count == 0) Profiles.AddRange(CreateDefaultProfiles());
+
+        // Wersja 2 dodała tryb "tekst pod myszką" — dopisz gotowy profil do starszych konfiguracji.
+        if (Version < 2)
+        {
+            if (Profiles.All(p => p.Mode != FocusMode.Text)) Profiles.Add(CreateTextProfile());
+            Version = 2;
+        }
+        if (Version < CurrentVersion) Version = CurrentVersion;
+
         foreach (var p in Profiles) p.Normalize();
 
         // Unikalne nazwy profili
@@ -64,6 +75,18 @@ public sealed class AppConfig
         cfg.ActiveProfile = cfg.Profiles[0].Name;
         return cfg;
     }
+
+    public static Profile CreateTextProfile() => new()
+    {
+        Name = "Akapit pod myszką",
+        Mode = FocusMode.Text,
+        TextUnit = TextUnit.Paragraph,
+        TextPadding = 8,
+        CornerRadius = 10,
+        Feather = 14,
+        DimOpacity = 0.75,
+        Smoothing = 0.06,
+    };
 
     public static IEnumerable<Profile> CreateDefaultProfiles()
     {
@@ -111,5 +134,6 @@ public sealed class AppConfig
             DimOpacity = 0.6,
             Smoothing = 0.09,
         };
+        yield return CreateTextProfile();
     }
 }

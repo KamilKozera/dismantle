@@ -61,6 +61,7 @@ internal sealed class Osd : Form
         base.OnHandleCreated(e);
         int pref = Win32.DWMWCP_ROUND;
         Win32.DwmSetWindowAttribute(Handle, Win32.DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+        Win32.ExcludeFromCapture(Handle);
     }
 
     protected override void WndProc(ref Message m)

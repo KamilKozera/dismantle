@@ -5,6 +5,7 @@ using Dimmer.Config;
 using Dimmer.Core;
 using Dimmer.Input;
 using Dimmer.Rendering;
+using Dimmer.Text;
 using Dimmer.UI;
 using Dimmer.UI.Settings;
 using Dimmer.Util;
@@ -19,6 +20,7 @@ internal sealed class DimmerApp : ApplicationContext
     private readonly ConfigStore _store;
     private readonly FocusController _controller;
     private readonly DimmerKeyHandler _keys;
+    private readonly TextTracker _text;
     private readonly NotifyIcon _tray;
     private readonly Osd _osd;
     private readonly Icon _iconOn = IconFactory.Create(true);
@@ -52,7 +54,16 @@ internal sealed class DimmerApp : ApplicationContext
         var cfg = _store.Config;
         _controller = new FocusController(cfg);
         if (startEnabled) _controller.SetEnabled(true);
-        _controller.Changed += () => _renderer?.Wake();
+
+        // Tekst pod myszką: OCR w osobnym wątku, wynik czyta renderer.
+        _text = new TextTracker(() => _controller.GetTextRequest(), () => _controller.NotifyTextChanged());
+        _controller.SetTextSource(() => _text.Current);
+        _controller.Changed += () =>
+        {
+            _renderer?.Wake();
+            _text.Wake();
+        };
+        if (!_text.OcrAvailable) Log.Write($"OCR niedostępny: {_text.OcrDescription}");
 
         _osd = new Osd();
         _ = _osd.Handle;
@@ -68,12 +79,14 @@ internal sealed class DimmerApp : ApplicationContext
         {
             IsOverlayVisible = () => _controller.EffectiveVisible,
             CanDragResize = () => _controller.CanResize,
+            CanNavigateText = () => _controller.IsTextModeVisible,
         };
         _keys.Action += DoAction;
         _keys.HoldChanged += held => _controller.SetInvertHeld(held);
         _keys.Wheel += (notches, shift) =>
         {
             var text = _controller.AdjustWithWheel(notches, shift);
+            if (text is null) return;
             _store.RequestSave();
             _settings?.RefreshValues();
             Osd(text);
@@ -137,9 +150,19 @@ internal sealed class DimmerApp : ApplicationContext
             case DimmerAction.NextMode:
             {
                 var m = _controller.NextMode();
-                Osd($"Tryb: {Profile.ModeName(m)}");
+                Osd(m == FocusMode.Text
+                    ? $"Tryb: {Profile.ModeName(m)} ({Profile.UnitName(_controller.Profile.TextUnit).ToLowerInvariant()})"
+                    : $"Tryb: {Profile.ModeName(m)}");
+                if (m == FocusMode.Text && !_text.OcrAvailable)
+                    ShowBalloon("Brak rozpoznawania tekstu", "W Windows nie ma zainstalowanego języka OCR. Dodaj język w Ustawienia → Czas i język → Język.", ToolTipIcon.Warning);
                 break;
             }
+            case DimmerAction.NextText:
+                _text.Navigate(+1);
+                break;
+            case DimmerAction.PreviousText:
+                _text.Navigate(-1);
+                break;
             case DimmerAction.ToggleAxisLock:
             {
                 var a = _controller.ToggleAxisLock();
@@ -218,7 +241,7 @@ internal sealed class DimmerApp : ApplicationContext
 
         try
         {
-            var window = new SettingsWindow(_store, _controller, OnGeneralSettingsChanged, ApplyConfig);
+            var window = new SettingsWindow(_store, _controller, OnGeneralSettingsChanged, ApplyConfig, _text.OcrDescription);
             System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
             window.Closed += (_, _) =>
             {
@@ -384,6 +407,7 @@ internal sealed class DimmerApp : ApplicationContext
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _keys.Dispose();
+        _text.Dispose();
         _renderer?.Dispose();
         _renderer = null;
         foreach (var w in _windows) w.Dispose();

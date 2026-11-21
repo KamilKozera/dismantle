@@ -11,6 +11,8 @@ public enum DimmerAction
     ToggleAxisLock,
     ToggleFreeze,
     Profile, // + numer profilu (0..8)
+    NextText,
+    PreviousText,
 }
 
 /// <summary>
@@ -73,6 +75,9 @@ internal sealed class DimmerKeyHandler : IDisposable
     /// <summary>Czy w obecnym trybie da się rozciągać fragment myszą.</summary>
     public Func<bool> CanDragResize { get; set; } = () => true;
 
+    /// <summary>Czy strzałki mają przechodzić po tekście (tryb "tekst pod myszką").</summary>
+    public Func<bool> CanNavigateText { get; set; } = () => false;
+
     public void Configure(string keyName, int holdDelayMs)
     {
         _vk = ParseKey(keyName);
@@ -120,6 +125,8 @@ internal sealed class DimmerKeyHandler : IDisposable
 
         // Litery tylko gdy przyciemnienie jest widoczne — inaczej Ctrl+B/P/M działają w programach normalnie.
         if (action != DimmerAction.Profile && !IsOverlayVisible()) return false;
+        // Strzałki tylko w trybie "tekst pod myszką" — inaczej Ctrl+strzałki działają normalnie (skok o słowo).
+        if (action is DimmerAction.NextText or DimmerAction.PreviousText && !CanNavigateText()) return false;
 
         EndHold();
         _swallowedKeys.Add(vk);
@@ -137,6 +144,8 @@ internal sealed class DimmerKeyHandler : IDisposable
             0x4D => DimmerAction.NextMode,       // M
             0x42 => DimmerAction.ToggleAxisLock, // B
             0x50 => DimmerAction.ToggleFreeze,   // P
+            0x28 => DimmerAction.NextText,       // strzałka w dół
+            0x26 => DimmerAction.PreviousText,   // strzałka w górę
             _ => null,
         };
     }

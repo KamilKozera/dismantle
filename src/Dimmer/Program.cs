@@ -10,6 +10,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length >= 3 && args[0] == "--ocr-debug")
+        {
+            Text.OcrDiagnostics.Run(args);
+            return;
+        }
+
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out bool isFirst);
         if (!isFirst)
         {

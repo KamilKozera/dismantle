@@ -93,6 +93,21 @@
                             </Grid>
                             <TextBlock x:Name="ModeHint" Style="{StaticResource Hint}" Margin="198,4,0,0" />
 
+                            <StackPanel x:Name="TextSection">
+                                <TextBlock Style="{StaticResource SectionHeader}" Text="Tekst pod myszką" />
+                                <Grid Margin="0,3,0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="190" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Podświetlaj" VerticalAlignment="Center" />
+                                    <ComboBox x:Name="TextUnitBox" Grid.Column="1" Margin="8,0,0,0" Width="360" HorizontalAlignment="Left" />
+                                </Grid>
+                                <local:SliderRow x:Name="TextPaddingRow" Header="Margines wokół tekstu" Minimum="0" Maximum="40" Step="1" Unit="px" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="198,2,0,0"
+                                           Text="Bez okna: prawy Ctrl + kółko w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy. Prawy Ctrl + ↓ / ↑ — następny / poprzedni fragment." />
+                            </StackPanel>
+
                             <TextBlock Style="{StaticResource SectionHeader}" Text="Rozmiar i położenie" />
                             <local:SliderRow x:Name="WidthRow" Header="Szerokość" Minimum="40" Maximum="3000" Step="10" Unit="px"
                                              Hint="Też: prawy Ctrl + przeciągnij myszą w prawo/lewo albo prawy Ctrl + Shift + kółko" />
@@ -177,6 +192,9 @@
                         <CheckBox x:Name="AutostartCheck" Content="Uruchamiaj razem z Windowsem" Margin="0,4" />
                         <CheckBox x:Name="StartEnabledCheck" Content="Włączaj przyciemnianie od razu po uruchomieniu" Margin="0,4" />
                         <CheckBox x:Name="OsdCheck" Content="Pokazuj krótkie podpowiedzi na dole ekranu (np. „Tryb: Linijka”)" Margin="0,4" />
+
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="Rozpoznawanie tekstu" />
+                        <TextBlock x:Name="OcrStatusText" Style="{StaticResource Hint}" FontSize="13" />
 
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Pliki" />
                         <TextBlock x:Name="PathText" Style="{StaticResource Hint}" FontSize="13" />

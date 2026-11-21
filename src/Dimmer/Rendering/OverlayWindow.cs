@@ -27,6 +27,8 @@ internal sealed class OverlayWindow : NativeWindow, IDisposable
         };
         CreateHandle(cp);
         Win32.SetLayeredWindowAttributes(Handle, 0, 255, Win32.LWA_ALPHA);
+        // Przyciemnienie nie trafia do zrzutów ekranu, udostępniania ekranu ani do OCR.
+        Win32.ExcludeFromCapture(Handle);
     }
 
     public MonitorInfo Monitor { get; }

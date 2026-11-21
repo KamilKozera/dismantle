@@ -11,6 +11,16 @@ public enum FocusMode
     Ruler,
     /// <summary>Jasne tylko aktywne okno.</summary>
     ActiveWindow,
+    /// <summary>Jasna linia / zdanie / akapit pod kursorem (rozpoznawanie tekstu OCR).</summary>
+    Text,
+}
+
+/// <summary>Jaki kawałek tekstu podświetlać w trybie Text.</summary>
+public enum TextUnit
+{
+    Line,
+    Sentence,
+    Paragraph,
 }
 
 public enum AxisLock
@@ -76,6 +86,11 @@ public sealed class Profile
     public MonitorPolicy Monitors { get; set; } = MonitorPolicy.All;
     public RulerSpan RulerSpan { get; set; } = RulerSpan.ActiveWindow;
 
+    // Tekst pod myszką (OCR)
+    public TextUnit TextUnit { get; set; } = TextUnit.Paragraph;
+    /// <summary>Margines wokół podświetlonego tekstu.</summary>
+    public double TextPadding { get; set; } = 6;
+
     public Profile Clone() => (Profile)MemberwiseClone();
 
     public void Normalize()
@@ -93,6 +108,7 @@ public sealed class Profile
         Glow = Math.Clamp(Glow, 0, 300);
         Smoothing = Math.Clamp(Smoothing, 0, 1);
         DeadZone = Math.Clamp(DeadZone, 0, 200);
+        TextPadding = Math.Clamp(TextPadding, 0, 100);
         if (!ColorUtil.TryParse(DimColor, out _)) DimColor = "#000000";
         if (!ColorUtil.TryParse(BorderColor, out _)) BorderColor = "#5AB4FF";
     }
@@ -105,8 +121,19 @@ public sealed class Profile
         FocusMode.Spotlight => "Prostokąt",
         FocusMode.Ruler => "Linijka",
         FocusMode.ActiveWindow => "Aktywne okno",
+        FocusMode.Text => "Tekst pod myszką",
         _ => mode.ToString(),
     };
+
+    public static string UnitName(TextUnit unit) => unit switch
+    {
+        TextUnit.Line => "Linia",
+        TextUnit.Sentence => "Zdanie",
+        _ => "Akapit",
+    };
+
+    [JsonIgnore]
+    public string DisplayDescription => Mode == FocusMode.Text ? $"{ModeName(Mode)} · {UnitName(TextUnit)}" : ModeName(Mode);
 }
 
 public static class ColorUtil
