@@ -1,0 +1,117 @@
+# Dimmer
+
+Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej było się skupić na tym,
+co właśnie czytasz. Działa na Windowsie 10/11, nad wszystkimi programami
+(przeglądarka, PDF, Word, Claude…), na wielu monitorach.
+
+Nakładka jest rysowana przez kartę graficzną (Direct3D 11 + DirectComposition),
+nie blokuje myszy ani klawiatury i gdy jest wyłączona — nie zużywa procesora.
+
+## Uruchamianie
+
+Wymaga .NET 10 (SDK albo Desktop Runtime).
+
+```powershell
+dotnet publish src/Dimmer -c Release -o dist
+```
+
+Potem uruchom `dist\Dimmer.exe`. Ikona pojawi się w zasobniku obok zegara.
+W menu ikony (prawy klik) jest opcja **Uruchamiaj z Windowsem**.
+
+Parametr `--on` uruchamia od razu z włączonym przyciemnianiem.
+
+## Sterowanie
+
+Wszystko robi się jednym **klawiszem dimmera** — domyślnie **prawy Ctrl**
+(nie koliduje ze skrótami GlazeWM na Alt ani z polskimi literami na AltGr).
+
+| Skrót | Działanie |
+|---|---|
+| Prawy Ctrl (krótko) | włącz / wyłącz przyciemnianie |
+| Prawy Ctrl (przytrzymaj) | chwilowo odwróć: gdy włączone — zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę |
+| Prawy Ctrl + 1…9 | wybierz profil (i włącz) |
+| Prawy Ctrl + M | następny tryb: prostokąt → linijka → aktywne okno |
+| Prawy Ctrl + B | blokada osi — prostokąt rusza się tylko w pionie |
+| Prawy Ctrl + P | przypnij jasny fragment w miejscu / odepnij |
+| Prawy Ctrl + kółko | wysokość (w trybie „aktywne okno” — siła przyciemnienia) |
+| Prawy Ctrl + Shift + kółko | szerokość (w linijce — siła przyciemnienia) |
+| Lewy klik na ikonie | włącz / wyłącz |
+
+Inne kombinacje z prawym Ctrl (np. Ctrl+C) działają normalnie. Zmiany zrobione
+kółkiem zapisują się w aktywnym profilu.
+
+## Tryby
+
+- **Prostokąt** — jasny prostokąt podąża za myszką.
+- **Linijka** — poziomy pas na szerokość aktywnego okna (gdy kursor jest poza nim — okna pod kursorem).
+- **Aktywne okno** — jasne tylko okno, w którym pracujesz.
+
+## Ustawienia i profile
+
+Plik: `%APPDATA%\Dimmer\config.json` (menu ikony → *Edytuj ustawienia*).
+Zmiany są wczytywane od razu po zapisaniu pliku. Jeśli w pliku jest błąd,
+Dimmer pokaże powiadomienie i zostanie przy poprzednich ustawieniach.
+
+Kolejność profili na liście = numer skrótu (pierwszy profil to Prawy Ctrl+1).
+
+Wymiary są w pikselach logicznych (przy skalowaniu 125% wartość 100 = 125 px na ekranie).
+
+| Pole profilu | Znaczenie | Przykład |
+|---|---|---|
+| `name` | nazwa | `"Linijka"` |
+| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `ActiveWindow` | `"Ruler"` |
+| `width`, `height` | rozmiar jasnego fragmentu | `760`, `200` |
+| `offsetX`, `offsetY` | przesunięcie względem kursora (np. żeby kursor nie zasłaniał tekstu) | `0`, `-40` |
+| `cornerRadius` | zaokrąglenie rogów | `18` |
+| `feather` | szerokość miękkiej krawędzi (0 = ostra) | `28` |
+| `dimColor` | kolor przyciemnienia | `"#000000"` |
+| `dimOpacity` | siła przyciemnienia 0–1 | `0.72` |
+| `borderColor` | kolor obwódki i poświaty | `"#5AB4FF"` |
+| `borderWidth` | grubość obwódki (0 = brak) | `2` |
+| `borderOpacity` | krycie obwódki 0–1 | `0.9` |
+| `glow` | zasięg poświaty wokół fragmentu (0 = brak) | `14` |
+| `smoothing` | płynność ruchu w sekundach (0 = natychmiast) | `0.07` |
+| `deadZone` | o ile pikseli musi ruszyć się mysz, zanim ruszy prostokąt | `3` |
+| `axisLock` | `None`, `Vertical` (tylko pion), `Horizontal` | `"None"` |
+| `monitors` | `All` (wszystkie) albo `CursorMonitor` (tylko ten z kursorem) | `"All"` |
+| `rulerSpan` | szerokość linijki: `ActiveWindow`, `WindowUnderCursor`, `Monitor` | `"ActiveWindow"` |
+
+Ustawienia ogólne:
+
+| Pole | Znaczenie |
+|---|---|
+| `activeProfile` | nazwa aktywnego profilu |
+| `dimmerKey` | klawisz dimmera: `RightCtrl`, `RightShift`, `Apps`, `ScrollLock`, `Pause`, `Insert`, `F13`…`F24` |
+| `holdDelayMs` | po ilu ms przytrzymanie działa jak „zerknięcie” (domyślnie 300) |
+| `fadeMs` | czas płynnego pojawiania się / znikania |
+| `startEnabled` | czy włączać przyciemnianie od razu po starcie |
+| `showOsd` | czy pokazywać krótkie podpowiedzi na dole ekranu |
+
+> Jeśli masz włączony filtr kolorów „Skala szarości” w Windowsie, kolory
+> przyciemnienia i obwódki będą widoczne jako odcienie szarości.
+
+Dziennik błędów: `%APPDATA%\Dimmer\dimmer.log`.
+
+## Plan
+
+1. ✅ Rdzeń: nakładka GPU, prostokąt / linijka / aktywne okno, wygląd, płynny ruch,
+   blokada osi, przypinanie, klawisz dimmera, profile w JSON, zasobnik, wiele monitorów.
+2. Okno ustawień z podglądem na żywo (suwaki, edycja profili i skrótów).
+3. Automatyczne podświetlanie akapitu / linii / zdania / elementu pod myszką
+   (UI Automation + OCR Windows), przesuwanie linia po linii strzałkami.
+4. Wiele przypiętych okienek, timer Pomodoro, rozmycie tła.
+
+## Struktura kodu
+
+```
+src/Dimmer/
+  Program.cs              start, jedna instancja
+  DimmerApp.cs            łączy wszystko: zasobnik, akcje, przebudowa nakładki
+  Config/                 profile i config.json (wczytywanie, zapis, podgląd zmian)
+  Core/FocusController.cs logika: co ma być jasne, wygładzanie, blokada osi
+  Core/Geometry.cs        prostokąty, monitory
+  Rendering/Overlay.hlsl  shader: przyciemnienie, zaokrąglone rogi, miękka krawędź, obwódka
+  Rendering/              okna nakładki i wątek renderujący (Direct3D 11 + DirectComposition)
+  Input/                  haki klawiatury i myszy, klawisz dimmera
+  UI/                     podpowiedzi na ekranie, ikona
+```

@@ -1,0 +1,358 @@
+using System.Diagnostics;
+using Dimmer.Config;
+using Dimmer.Core;
+using Dimmer.Input;
+using Dimmer.Rendering;
+using Dimmer.UI;
+using Dimmer.Util;
+using Microsoft.Win32;
+
+namespace Dimmer;
+
+/// <summary>Łączy wszystkie części: konfigurację, nakładkę, klawisz dimmera i ikonę w zasobniku.</summary>
+internal sealed class DimmerApp : ApplicationContext
+{
+    private readonly SynchronizationContext _ui;
+    private readonly ConfigStore _store;
+    private readonly FocusController _controller;
+    private readonly DimmerKeyHandler _keys;
+    private readonly NotifyIcon _tray;
+    private readonly Osd _osd;
+    private readonly Icon _iconOn = IconFactory.Create(true);
+    private readonly Icon _iconOff = IconFactory.Create(false);
+    private readonly System.Windows.Forms.Timer _rebuildTimer = new() { Interval = 600 };
+
+    private List<OverlayWindow> _windows = new();
+    private OverlayRenderer? _renderer;
+    private int _renderFailures;
+
+    public DimmerApp(bool startEnabled)
+    {
+        _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+
+        _store = new ConfigStore(_ui);
+        _store.Load();
+        _store.Reloaded += OnConfigReloaded;
+        _store.ReloadFailed += msg => ShowBalloon("Błąd w config.json", msg + "\nUżywam poprzednich ustawień.", ToolTipIcon.Warning);
+
+        var cfg = _store.Config;
+        _controller = new FocusController(cfg);
+        if (startEnabled) _controller.SetEnabled(true);
+        _controller.Changed += () => _renderer?.Wake();
+
+        _osd = new Osd();
+        _ = _osd.Handle;
+
+        _tray = new NotifyIcon { Icon = _iconOff, Visible = true, ContextMenuStrip = new ContextMenuStrip() };
+        _tray.ContextMenuStrip.Opening += (_, _) => BuildMenu(_tray.ContextMenuStrip);
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) DoAction(DimmerAction.Toggle, -1);
+        };
+
+        _keys = new DimmerKeyHandler(_ui, cfg.DimmerKey, cfg.HoldDelayMs);
+        _keys.CanUseWheel = () => _controller.EffectiveVisible;
+        _keys.Action += DoAction;
+        _keys.HoldChanged += held => _controller.SetInvertHeld(held);
+        _keys.Wheel += (notches, shift) =>
+        {
+            var text = _controller.AdjustWithWheel(notches, shift);
+            _store.RequestSave();
+            Osd(text);
+        };
+
+        _rebuildTimer.Tick += (_, _) =>
+        {
+            _rebuildTimer.Stop();
+            RebuildOverlay();
+        };
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        RebuildOverlay();
+        UpdateTray();
+
+        if (_store.CreatedNew)
+        {
+            var key = DimmerKeyHandler.KeyDisplayName(cfg.DimmerKey);
+            ShowBalloon("Dimmer działa w zasobniku",
+                $"{key} — włącz/wyłącz. Przytrzymaj {key} — zerknij.\n{key}+1…9 — profile, {key}+M — tryb, {key}+kółko — rozmiar.",
+                ToolTipIcon.Info);
+        }
+    }
+
+    // ---------------- Akcje ----------------
+
+    private void DoAction(DimmerAction action, int profileIndex)
+    {
+        switch (action)
+        {
+            case DimmerAction.Toggle:
+            {
+                bool on = _controller.Toggle();
+                Osd(on ? $"Dimmer: {_controller.Profile.Name}" : "Dimmer wyłączony");
+                break;
+            }
+            case DimmerAction.Profile:
+            {
+                if (profileIndex < 0 || profileIndex >= _store.Config.Profiles.Count)
+                {
+                    Osd($"Brak profilu {profileIndex + 1}");
+                    break;
+                }
+                var p = _controller.SelectProfile(profileIndex);
+                _store.RequestSave();
+                Osd($"{profileIndex + 1}. {p.Name}");
+                break;
+            }
+            case DimmerAction.NextMode:
+            {
+                var m = _controller.NextMode();
+                if (!_controller.Enabled) _controller.SetEnabled(true);
+                Osd($"Tryb: {Profile.ModeName(m)}");
+                break;
+            }
+            case DimmerAction.ToggleAxisLock:
+            {
+                var a = _controller.ToggleAxisLock();
+                Osd(a == AxisLock.None ? "Blokada osi: wyłączona" : "Blokada osi: tylko w pionie");
+                break;
+            }
+            case DimmerAction.ToggleFreeze:
+            {
+                if (!_controller.EffectiveVisible) break;
+                bool f = _controller.ToggleFrozen();
+                Osd(f ? "Przypięte w miejscu" : "Odpięte — podąża za myszką");
+                break;
+            }
+        }
+        UpdateTray();
+    }
+
+    private void Osd(string text)
+    {
+        if (_store.Config.ShowOsd) _osd.ShowMessage(text);
+    }
+
+    private void OnConfigReloaded(AppConfig cfg)
+    {
+        _controller.ApplyConfig(cfg);
+        _keys.Configure(cfg.DimmerKey, cfg.HoldDelayMs);
+        UpdateTray();
+        Osd("Wczytano nowe ustawienia");
+    }
+
+    // ---------------- Nakładka ----------------
+
+    private void RebuildOverlay()
+    {
+        _renderer?.Dispose();
+        _renderer = null;
+        foreach (var w in _windows) w.Dispose();
+        _windows.Clear();
+
+        var monitors = Monitors.GetAll();
+        if (monitors.Count == 0) return;
+
+        _windows = monitors.Select(m => new OverlayWindow(m)).ToList();
+        _controller.SetMonitors(monitors);
+        _controller.SetOwnWindows(_windows.Select(w => w.Handle).Append(_osd.Handle));
+
+        var renderer = new OverlayRenderer(_controller, _windows);
+        renderer.Failed += ex => _ui.Post(_ => OnRenderFailed(ex), null);
+        _renderer = renderer;
+        renderer.Start();
+    }
+
+    private void OnRenderFailed(Exception ex)
+    {
+        _renderFailures++;
+        Log.Write($"Błąd renderowania: {ex}");
+        if (_renderFailures > 5)
+        {
+            ShowBalloon("Dimmer: problem z grafiką", ex.Message, ToolTipIcon.Error);
+            return;
+        }
+        _rebuildTimer.Stop();
+        _rebuildTimer.Start();
+    }
+
+    private void OnDisplayChanged(object? sender, EventArgs e) => _ui.Post(_ =>
+    {
+        _renderFailures = 0;
+        _rebuildTimer.Stop();
+        _rebuildTimer.Start();
+    }, null);
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) OnDisplayChanged(sender, e);
+    }
+
+    // ---------------- Zasobnik ----------------
+
+    private void UpdateTray()
+    {
+        bool on = _controller.Enabled;
+        _tray.Icon = on ? _iconOn : _iconOff;
+        var text = $"Dimmer — {(on ? "włączony" : "wyłączony")}\n{_controller.Profile.Name} · {Profile.ModeName(_controller.Mode)}";
+        _tray.Text = text.Length > 127 ? text[..127] : text;
+    }
+
+    private void BuildMenu(ContextMenuStrip menu)
+    {
+        menu.Items.Clear();
+        var cfg = _store.Config;
+        var key = DimmerKeyHandler.KeyDisplayName(cfg.DimmerKey);
+
+        var enabled = new ToolStripMenuItem("Przyciemnianie włączone") { Checked = _controller.Enabled, ShortcutKeyDisplayString = key };
+        enabled.Click += (_, _) => DoAction(DimmerAction.Toggle, -1);
+        menu.Items.Add(enabled);
+
+        var profiles = new ToolStripMenuItem("Profil");
+        for (int i = 0; i < cfg.Profiles.Count; i++)
+        {
+            int index = i;
+            var p = cfg.Profiles[i];
+            var item = new ToolStripMenuItem($"{i + 1}. {p.Name}")
+            {
+                Checked = ReferenceEquals(p, _controller.Profile),
+                ShortcutKeyDisplayString = i < 9 ? $"{key}+{i + 1}" : null,
+            };
+            item.Click += (_, _) => DoAction(DimmerAction.Profile, index);
+            profiles.DropDownItems.Add(item);
+        }
+        menu.Items.Add(profiles);
+
+        var modes = new ToolStripMenuItem("Tryb") { ShortcutKeyDisplayString = $"{key}+M" };
+        foreach (var mode in Enum.GetValues<FocusMode>())
+        {
+            var item = new ToolStripMenuItem(Profile.ModeName(mode)) { Checked = _controller.Mode == mode };
+            item.Click += (_, _) =>
+            {
+                _controller.SetMode(mode);
+                _controller.SetEnabled(true);
+                UpdateTray();
+            };
+            modes.DropDownItems.Add(item);
+        }
+        menu.Items.Add(modes);
+
+        var opacity = new ToolStripMenuItem("Przyciemnienie");
+        foreach (var value in new[] { 0.4, 0.55, 0.7, 0.8, 0.9 })
+        {
+            var item = new ToolStripMenuItem($"{value * 100:0}%") { Checked = Math.Abs(_controller.Profile.DimOpacity - value) < 0.026 };
+            item.Click += (_, _) =>
+            {
+                _controller.SetDimOpacity(value);
+                _store.RequestSave();
+            };
+            opacity.DropDownItems.Add(item);
+        }
+        menu.Items.Add(opacity);
+
+        var axis = new ToolStripMenuItem("Blokada osi (tylko w pionie)") { Checked = _controller.AxisLock != AxisLock.None, ShortcutKeyDisplayString = $"{key}+B" };
+        axis.Click += (_, _) => DoAction(DimmerAction.ToggleAxisLock, -1);
+        menu.Items.Add(axis);
+
+        var freeze = new ToolStripMenuItem("Przypnij fragment w miejscu") { Checked = _controller.Frozen, Enabled = _controller.EffectiveVisible, ShortcutKeyDisplayString = $"{key}+P" };
+        freeze.Click += (_, _) => DoAction(DimmerAction.ToggleFreeze, -1);
+        menu.Items.Add(freeze);
+
+        menu.Items.Add(new ToolStripSeparator());
+
+        var edit = new ToolStripMenuItem("Edytuj ustawienia (config.json)");
+        edit.Click += (_, _) => OpenConfigFile();
+        menu.Items.Add(edit);
+
+        var folder = new ToolStripMenuItem("Otwórz folder ustawień");
+        folder.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_store.Directory}\"") { UseShellExecute = true });
+        menu.Items.Add(folder);
+
+        var autostart = new ToolStripMenuItem("Uruchamiaj z Windowsem") { Checked = SafeAutostartEnabled() };
+        autostart.Click += (_, _) =>
+        {
+            try { Autostart.Set(!SafeAutostartEnabled()); }
+            catch (Exception ex) { ShowBalloon("Nie udało się zmienić autostartu", ex.Message, ToolTipIcon.Warning); }
+        };
+        menu.Items.Add(autostart);
+
+        var help = new ToolStripMenuItem("Skróty klawiszowe…");
+        help.Click += (_, _) => ShowHelp();
+        menu.Items.Add(help);
+
+        menu.Items.Add(new ToolStripSeparator());
+
+        var exit = new ToolStripMenuItem("Zakończ");
+        exit.Click += (_, _) => ExitThread();
+        menu.Items.Add(exit);
+    }
+
+    private static bool SafeAutostartEnabled()
+    {
+        try { return Autostart.IsEnabled; }
+        catch { return false; }
+    }
+
+    private void OpenConfigFile()
+    {
+        _store.Save();
+        try
+        {
+            Process.Start(new ProcessStartInfo(_store.FilePath) { UseShellExecute = true });
+        }
+        catch
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_store.FilePath}\"") { UseShellExecute = true });
+        }
+    }
+
+    private void ShowHelp()
+    {
+        var key = DimmerKeyHandler.KeyDisplayName(_store.Config.DimmerKey);
+        MessageBox.Show(
+            $"""
+            {key} (krótko) — włącz / wyłącz przyciemnianie
+            {key} (przytrzymaj) — chwilowo odwróć: zerknij na cały ekran albo przyciemnij na chwilę
+            {key} + 1…9 — wybierz profil
+            {key} + M — następny tryb (prostokąt → linijka → aktywne okno)
+            {key} + B — blokada osi (prostokąt rusza się tylko w pionie)
+            {key} + P — przypnij fragment w miejscu / odepnij
+            {key} + kółko myszy — wysokość (w trybie „aktywne okno” — przyciemnienie)
+            {key} + Shift + kółko — szerokość (w linijce — przyciemnienie)
+
+            Ustawienia: {_store.FilePath}
+            Zmiany w pliku są wczytywane od razu po zapisaniu.
+            """,
+            "Dimmer — skróty",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+    }
+
+    private void ShowBalloon(string title, string text, ToolTipIcon icon)
+    {
+        _tray.BalloonTipTitle = title;
+        _tray.BalloonTipText = text.Length > 250 ? text[..250] : text;
+        _tray.BalloonTipIcon = icon;
+        _tray.ShowBalloonTip(5000);
+    }
+
+    // ---------------- Zamykanie ----------------
+
+    protected override void ExitThreadCore()
+    {
+        SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _keys.Dispose();
+        _renderer?.Dispose();
+        _renderer = null;
+        foreach (var w in _windows) w.Dispose();
+        _windows.Clear();
+        _store.Dispose();
+        _tray.Visible = false;
+        _tray.Dispose();
+        _osd.Dispose();
+        _rebuildTimer.Dispose();
+        base.ExitThreadCore();
+    }
+}
