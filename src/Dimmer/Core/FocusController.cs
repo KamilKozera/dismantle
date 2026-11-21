@@ -1,4 +1,5 @@
 using Dimmer.Config;
+using Dimmer.Element;
 using Dimmer.Native;
 using Dimmer.Text;
 
@@ -37,6 +38,7 @@ public sealed class FocusController
     private Profile _profile;
     private IReadOnlyList<MonitorInfo> _monitors = [];
     private Func<TextSelection?>? _textSource;
+    private Func<ElementSelection?>? _elementSource;
 
     private bool _enabled;
     private bool _invertHeld;
@@ -93,11 +95,29 @@ public sealed class FocusController
     /// <summary>Czy działa tryb "tekst pod myszką" (wtedy strzałki przechodzą po tekście).</summary>
     public bool IsTextModeVisible { get { lock (_lock) return _mode == FocusMode.Text && (_enabled ^ _invertHeld); } }
 
-    // ---------------- Tekst pod myszką ----------------
+    /// <summary>Czy działa tryb "element pod myszką" (kółko = większy/mniejszy element, strzałki = sąsiad).</summary>
+    public bool IsElementModeVisible { get { lock (_lock) return _mode == FocusMode.Element && (_enabled ^ _invertHeld); } }
+
+    // ---------------- Tekst i element pod myszką ----------------
 
     internal void SetTextSource(Func<TextSelection?> source)
     {
         lock (_lock) _textSource = source;
+    }
+
+    internal void SetElementSource(Func<ElementSelection?> source)
+    {
+        lock (_lock) _elementSource = source;
+    }
+
+    /// <summary>Dla wątku UI Automation: czy ma pracować i z jakim marginesem.</summary>
+    internal ElementRequest GetElementRequest()
+    {
+        lock (_lock)
+        {
+            bool active = _mode == FocusMode.Element && (_enabled ^ _invertHeld) && !_frozen && _monitors.Count > 0;
+            return new ElementRequest(active, _profile.TextPadding, _monitors);
+        }
     }
 
     /// <summary>Dla wątku OCR: czy ma pracować i z jakimi ustawieniami.</summary>
@@ -251,7 +271,8 @@ public sealed class FocusController
             {
                 FocusMode.Spotlight => FocusMode.Ruler,
                 FocusMode.Ruler => FocusMode.Text,
-                FocusMode.Text => FocusMode.ActiveWindow,
+                FocusMode.Text => FocusMode.Element,
+                FocusMode.Element => FocusMode.ActiveWindow,
                 _ => FocusMode.Spotlight,
             };
             _frozen = false;
@@ -312,7 +333,8 @@ public sealed class FocusController
         {
             var p = _profile;
             double factor = Math.Pow(1.1, notches);
-            bool opacity = _mode == FocusMode.ActiveWindow || (shift && _mode is FocusMode.Ruler or FocusMode.Text);
+            bool opacity = _mode == FocusMode.ActiveWindow || (shift && _mode is FocusMode.Ruler or FocusMode.Text or FocusMode.Element);
+            if (!opacity && _mode == FocusMode.Element) return null; // kółko w trybie elementu obsługuje ElementTracker
             if (opacity)
             {
                 p.DimOpacity = Math.Clamp(Math.Round(p.DimOpacity + 0.05 * notches, 2), 0.05, 1.0);
@@ -438,12 +460,15 @@ public sealed class FocusController
                 if (!_frozen || !_hasRect)
                 {
                     var targets = new List<Hole>(3);
-                    if (_mode == FocusMode.Text)
+                    if (_mode is FocusMode.Text or FocusMode.Element)
                     {
-                        var sel = _textSource?.Invoke();
-                        if (sel is not null)
+                        if (_mode == FocusMode.Text && _textSource?.Invoke() is { } sel)
                         {
                             foreach (var r in sel.Rects) targets.Add(new Hole(r, radius));
+                        }
+                        else if (_mode == FocusMode.Element && _elementSource?.Invoke() is { } element)
+                        {
+                            targets.Add(new Hole(element.Rect, radius));
                         }
                         else
                         {
@@ -520,7 +545,9 @@ public sealed class FocusController
             ColorUtil.TryParse(p.BorderColor, out frame.BorderColor);
             frame.DimOpacity = (float)p.DimOpacity;
             frame.BorderOpacity = p.BorderWidth > 0 || p.Glow > 0 ? (float)p.BorderOpacity : 0f;
-            frame.Feather = (float)(p.Feather * scale);
+            // Przy zdaniu sąsiednie słowa są tuż obok — szeroka miękka krawędź rozjaśniałaby je, więc ją zawężamy.
+            double feather = _mode == FocusMode.Text && p.TextUnit == TextUnit.Sentence ? Math.Min(p.Feather, 4) : p.Feather;
+            frame.Feather = (float)(feather * scale);
             frame.BorderWidth = (float)(p.BorderWidth * scale);
             frame.Glow = (float)(p.Glow * scale);
             frame.Animating = animating;

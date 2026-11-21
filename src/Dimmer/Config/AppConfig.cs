@@ -3,7 +3,7 @@ namespace Dimmer.Config;
 /// <summary>Cała konfiguracja aplikacji (zapisywana w %APPDATA%\Dimmer\config.json).</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -49,6 +49,12 @@ public sealed class AppConfig
             if (Profiles.All(p => p.Mode != FocusMode.Text)) Profiles.Add(CreateTextProfile());
             Version = 2;
         }
+        // Wersja 3 dodała tryb "element pod myszką".
+        if (Version < 3)
+        {
+            if (Profiles.All(p => p.Mode != FocusMode.Element)) Profiles.Add(CreateElementProfile());
+            Version = 3;
+        }
         if (Version < CurrentVersion) Version = CurrentVersion;
 
         foreach (var p in Profiles) p.Normalize();
@@ -84,6 +90,17 @@ public sealed class AppConfig
         TextPadding = 8,
         CornerRadius = 10,
         Feather = 14,
+        DimOpacity = 0.75,
+        Smoothing = 0.06,
+    };
+
+    public static Profile CreateElementProfile() => new()
+    {
+        Name = "Element pod myszką",
+        Mode = FocusMode.Element,
+        TextPadding = 6,
+        CornerRadius = 10,
+        Feather = 10,
         DimOpacity = 0.75,
         Smoothing = 0.06,
     };
@@ -135,5 +152,6 @@ public sealed class AppConfig
             Smoothing = 0.09,
         };
         yield return CreateTextProfile();
+        yield return CreateElementProfile();
     }
 }

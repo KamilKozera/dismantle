@@ -54,10 +54,10 @@ Wszystko robi się jednym **klawiszem dimmera** — domyślnie **prawy Ctrl**
 | Prawy Ctrl (przytrzymaj) | chwilowo odwróć: gdy włączone — zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę |
 | Prawy Ctrl + 1…9 | wybierz profil (i włącz) |
 | Prawy Ctrl + przeciągnij myszą (lewy przycisk) | rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej |
-| Prawy Ctrl + kółko | wysokość; w trybie tekstu: w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy; w „aktywnym oknie” — siła przyciemnienia |
-| Prawy Ctrl + Shift + kółko | szerokość (w linijce i trybie tekstu — siła przyciemnienia) |
-| Prawy Ctrl + ↓ / ↑ | tryb tekstu: następna / poprzednia linia, zdanie albo akapit — bez ruszania myszą |
-| Prawy Ctrl + M | następny tryb: prostokąt → linijka → tekst pod myszką → aktywne okno |
+| Prawy Ctrl + kółko | wysokość; tekst: w górę — większy kawałek (linia → zdanie → akapit); element: w górę — większy element (komórka → wiersz → tabela); „aktywne okno” — siła przyciemnienia |
+| Prawy Ctrl + Shift + kółko | szerokość (w linijce, trybie tekstu i elementu — siła przyciemnienia) |
+| Prawy Ctrl + ↓ / ↑ | tekst: następna / poprzednia linia, zdanie albo akapit; element: sąsiedni element — bez ruszania myszą |
+| Prawy Ctrl + M | następny tryb: prostokąt → linijka → tekst → element → aktywne okno |
 | Prawy Ctrl + B | blokada osi — prostokąt rusza się tylko w pionie |
 | Prawy Ctrl + P | przypnij jasny fragment w miejscu / odepnij |
 | Lewy klik na ikonie | włącz / wyłącz |
@@ -77,24 +77,40 @@ w aktywnym profilu.
   PDF-y, Word, slajdy, skany, wideo. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt;
   gdy przesuniesz kursor na margines, zostaje ostatni fragment. Po przewinięciu strony
   podświetlenie samo przeskakuje na tekst pod kursorem (po ok. 0,5 s).
+- **Element pod myszką** — jasny zostaje element interfejsu pod kursorem: akapit, obrazek,
+  tabela, komórka, punkt listy, przycisk, panel. Granice podaje Windows przez UI Automation
+  (to samo, z czego korzystają czytniki ekranu), więc są dokładne co do piksela. Kółko z prawym
+  Ctrl przechodzi do większego / mniejszego elementu (komórka → wiersz → tabela), strzałki — do
+  sąsiedniego (gdy sąsiada nie ma, do sąsiada poziom wyżej). Działa w przeglądarkach (Brave,
+  Chrome, Edge), aplikacjach na Electronie (Claude, VS Code), Wordzie i większości programów
+  Windows; w programach bez dostępności (część gier, niektóre PDF-y) pokaże zwykły prostokąt.
 - **Aktywne okno** — jasne tylko okno, w którym pracujesz.
 
 ### Jak działa rozpoznawanie tekstu
 
 - Używa wbudowanego OCR Windows (język polski, jeśli jest zainstalowany) — **wszystko dzieje się
   lokalnie**, nic nie jest wysyłane do internetu.
-- Rozpoznawany jest fragment ekranu ok. 1800×1100 px wokół kursora (ok. 0,1 s). Ruch myszy
+- Rozpoznawany jest pas ekranu na całą szerokość monitora i ok. 1100 px wysokości wokół kursora
+  (ok. 0,15 s). Ruch myszy
   w tym obszarze nie wymaga ponownego OCR; nowy OCR rusza, gdy kursor wyjedzie dalej, gdy
   przewiniesz stronę albo gdy zmieni się tekst obok podświetlenia. Drobne animacje (kręciołek,
   zegar, migający kursor) nie uruchamiają OCR, żeby oszczędzać procesor.
-- Akapity i zdania są wyliczane z położenia linii i interpunkcji (z listą skrótów typu „np.”,
-  „m.in.”, „dr”), więc przy nietypowym układzie (tabele, kilka kolumn blisko siebie) mogą się
-  czasem pomylić.
+- Akapity i zdania są wyliczane z położenia linii i interpunkcji. Koniec zdania to `.`, `!`, `?`
+  albo `…`, chyba że to skrót („np.”, „m.in.”, „dr”, „tab.”, „s.”), inicjał („J.”), numer punktu
+  na początku wiersza albo dalej jest mała litera lub liczba („s. 15”). Zdanie kończy się też przed
+  punktem listy (rozpoznawana jest także sama kropka „•” obok tekstu) i na twardym złamaniu wiersza
+  (nagłówek, punkt listy bez kropki). Przy nietypowym układzie (tabele, kilka kolumn blisko siebie)
+  może się czasem pomylić.
+- Podświetlone zdanie nie przeskakuje na sąsiednie przy drobnym drganiu myszy — zmienia się
+  dopiero, gdy kursor wyjedzie poza nie.
 - Przyciemnienie jest wyłączone ze zrzutów ekranu i udostępniania ekranu (inaczej OCR
   widziałby je zamiast tekstu). Efekt uboczny: na zrzutach ekranu (Win+Shift+S) i podczas
   udostępniania ekranu przyciemnienia nie widać.
 - Diagnostyka: `Dimmer.exe --ocr-debug X Y FOLDER` zapisuje obrazek z zaznaczonymi liniami,
-  akapitami i zdaniem w punkcie (X, Y) oraz raport tekstowy.
+  akapitami i zdaniem w punkcie (X, Y) oraz raport z podziałem każdego akapitu na zdania;
+  `Dimmer.exe --uia-debug X Y FOLDER` — łańcuch elementów UI Automation pod punktem.
+- Strona testowa z trudnymi przypadkami (skróty, listy, tabela, obrazek): `tests/test-page/index.html`
+  (`python -m http.server 8765 --directory tests/test-page`).
 
 ## Ustawienia i profile
 
@@ -110,9 +126,9 @@ Wymiary są w pikselach logicznych (przy skalowaniu 125% wartość 100 = 125 px 
 | Pole profilu | Znaczenie | Przykład |
 |---|---|---|
 | `name` | nazwa | `"Linijka"` |
-| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `Text` (tekst pod myszką), `ActiveWindow` | `"Ruler"` |
+| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `Text` (tekst pod myszką), `Element` (element pod myszką), `ActiveWindow` | `"Ruler"` |
 | `textUnit` | tryb tekstu: `Line` (linia), `Sentence` (zdanie), `Paragraph` (akapit) | `"Paragraph"` |
-| `textPadding` | tryb tekstu: margines wokół podświetlonego tekstu | `6` |
+| `textPadding` | tryb tekstu i elementu: margines wokół podświetlonego tekstu / elementu | `6` |
 | `width`, `height` | rozmiar jasnego fragmentu | `760`, `200` |
 | `offsetX`, `offsetY` | przesunięcie względem kursora (np. żeby kursor nie zasłaniał tekstu) | `0`, `-40` |
 | `cornerRadius` | zaokrąglenie rogów | `18` |
@@ -150,9 +166,8 @@ Dziennik błędów: `%APPDATA%\Dimmer\dimmer.log`.
 1. ✅ Rdzeń: nakładka GPU, prostokąt / linijka / aktywne okno, wygląd, płynny ruch,
    blokada osi, przypinanie, klawisz dimmera, profile w JSON, zasobnik, wiele monitorów.
 2. ✅ Okno ustawień z podglądem na żywo, rozciąganie fragmentu myszą.
-3. ✅ Tekst pod myszką: linia / zdanie / akapit (OCR Windows), przechodzenie strzałkami.
-   Do zrobienia: tryb „element” (obrazek, tabela, ramka) przez UI Automation i dokładniejsze
-   granice tekstu w przeglądarce / Wordzie.
+3. ✅ Tekst pod myszką: linia / zdanie / akapit (OCR Windows), przechodzenie strzałkami;
+   ✅ element pod myszką (UI Automation).
 4. Wiele przypiętych okienek, timer Pomodoro, rozmycie tła.
 
 ## Struktura kodu
@@ -170,4 +185,5 @@ src/Dimmer/
   UI/                     podpowiedzi na ekranie, ikona
   UI/Settings/            okno ustawień (WPF, motyw Fluent z Windows 11)
   Text/                   tekst pod myszką: zrzut ekranu, OCR, linie → akapity → zdania, wątek w tle
+  Element/                element pod myszką: UI Automation, łańcuch elementów, sąsiedzi
 ```

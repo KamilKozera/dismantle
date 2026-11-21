@@ -26,7 +26,7 @@ internal static class OcrDiagnostics
 
         var monitors = Monitors.GetAll();
         var mon = Monitors.FromPoint(monitors, x, y);
-        int w = (int)Math.Min(1800, mon.Bounds.Width), h = (int)Math.Min(1100, mon.Bounds.Height);
+        int w = (int)Math.Min(3000, mon.Bounds.Width), h = (int)Math.Min(1100, mon.Bounds.Height);
         int left = (int)Math.Clamp(x - w / 2.0, mon.Bounds.Left, mon.Bounds.Right - w);
         int top = (int)Math.Clamp(y - h / 2.0, mon.Bounds.Top, mon.Bounds.Bottom - h);
         var image = ScreenCapture.Capture(left, top, w, h)!;
@@ -40,13 +40,19 @@ internal static class OcrDiagnostics
         lines = ocr.Recognize(image);
         report.AppendLine($"Zrzut {w}x{h} @({left},{top}); OCR: {first} ms (pierwszy), {sw.ElapsedMilliseconds} ms (kolejny); linii: {lines.Count}");
 
-        var snap = TextLayout.Build(new RectD(left, top, left + w, top + h), lines, image.TileFingerprints());
+        var snap = TextLayout.Build(new RectD(left, top, left + w, top + h), lines, image.TileFingerprints(), image);
         report.AppendLine($"Akapitów: {snap.Paragraphs.Count}");
         for (int i = 0; i < snap.Paragraphs.Count; i++)
         {
             var p = snap.Paragraphs[i];
             var text = string.Join(' ', p.Words.Select(wd => wd.Text));
             report.AppendLine($"  [{i}] wiersze={p.Rows.Count} h={p.LineHeight:0} rect=({p.Rect.Left:0},{p.Rect.Top:0})-({p.Rect.Right:0},{p.Rect.Bottom:0}) „{(text.Length > 90 ? text[..90] + "…" : text)}”");
+            for (int start = 0; start < p.Words.Count;)
+            {
+                var (s, e) = TextLayout.SentenceAround(p, start);
+                report.AppendLine($"       zdanie: {string.Join(' ', p.Words.Skip(s).Take(e - s + 1).Select(wd => wd.Text))}");
+                start = e + 1;
+            }
         }
 
         var selections = new List<(TextUnit Unit, TextSelection? Sel, Color Color)>();

@@ -15,6 +15,11 @@ internal static class Program
             Text.OcrDiagnostics.Run(args);
             return;
         }
+        if (args.Length >= 3 && args[0] == "--uia-debug")
+        {
+            Element.ElementDiagnostics.Run(args);
+            return;
+        }
 
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out bool isFirst);
         if (!isFirst)

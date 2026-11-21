@@ -94,7 +94,7 @@
                             <TextBlock x:Name="ModeHint" Style="{StaticResource Hint}" Margin="198,4,0,0" />
 
                             <StackPanel x:Name="TextSection">
-                                <TextBlock Style="{StaticResource SectionHeader}" Text="Tekst pod myszką" />
+                                <TextBlock Style="{StaticResource SectionHeader}" Text="Tekst i element pod myszką" />
                                 <Grid Margin="0,3,0,3">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="190" />
@@ -103,7 +103,8 @@
                                     <TextBlock Text="Podświetlaj" VerticalAlignment="Center" />
                                     <ComboBox x:Name="TextUnitBox" Grid.Column="1" Margin="8,0,0,0" Width="360" HorizontalAlignment="Left" />
                                 </Grid>
-                                <local:SliderRow x:Name="TextPaddingRow" Header="Margines wokół tekstu" Minimum="0" Maximum="40" Step="1" Unit="px" />
+                                <local:SliderRow x:Name="TextPaddingRow" Header="Margines" Minimum="0" Maximum="40" Step="1" Unit="px"
+                                                 Hint="Odstęp jasnego pola od tekstu albo od krawędzi elementu" />
                                 <TextBlock Style="{StaticResource Hint}" Margin="198,2,0,0"
                                            Text="Bez okna: prawy Ctrl + kółko w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy. Prawy Ctrl + ↓ / ↑ — następny / poprzedni fragment." />
                             </StackPanel>

@@ -21,7 +21,9 @@ internal sealed class TextTracker : IDisposable
 {
     private const int TickMs = 50;
     private const int ContentCheckMs = 350;
-    private const int RegionWidth = 1800;
+    // Cała szerokość monitora (do 3000 px), żeby wiersze nie były ucięte z boku — ucięty wiersz psuje
+    // wykrywanie końców zdań. Wysokość ograniczona, żeby OCR był szybki (~0,1–0,15 s).
+    private const int RegionWidth = 3000;
     private const int RegionHeight = 1100;
 
     private readonly Func<TextRequest> _request;
@@ -35,6 +37,9 @@ internal sealed class TextTracker : IDisposable
     private int _pendingNav;
 
     private TextSnapshot? _snapshot;
+    private int _snapshotVersion;
+    private int _selectionVersion = -1;
+    private double _selectionPad = -1;
     private long _lastContentCheck;
     private bool _hasOverride;
     private double _overrideX, _overrideY;
@@ -149,6 +154,8 @@ internal sealed class TextTracker : IDisposable
                 }
                 if (next is not null)
                 {
+                    _selectionVersion = _snapshotVersion;
+                    _selectionPad = pad;
                     _hasOverride = true;
                     _overrideX = next.AnchorX;
                     _overrideY = next.AnchorY;
@@ -160,8 +167,18 @@ internal sealed class TextTracker : IDisposable
             return;
         }
 
-        // 3. Fragment pod kursorem (albo pod "wirtualnym kursorem")
+        // 3. Fragment pod kursorem (albo pod "wirtualnym kursorem").
+        //    Histereza: dopóki kursor jest w obecnym fragmencie (z marginesem), nie przeskakuj na sąsiedni —
+        //    inaczej drobne drganie myszy na granicy dwóch zdań powodowałoby miganie.
+        var current = _current;
+        if (!unitChanged && current is not null && current.Unit == req.Unit &&
+            _selectionVersion == _snapshotVersion && Math.Abs(_selectionPad - pad) < 0.5 &&
+            current.Rects.Any(r => r.Contains(x, y)))
+            return;
+
         var sel = TextLayout.SelectAt(_snapshot, x, y, req.Unit, pad);
+        _selectionVersion = _snapshotVersion;
+        _selectionPad = pad;
         if (sel is null)
         {
             // Kursor obok tekstu (np. na marginesie): zostaw ostatni fragment, jeśli jest blisko.
@@ -220,7 +237,8 @@ internal sealed class TextTracker : IDisposable
         var sw = Stopwatch.StartNew();
         var lines = _ocr.Recognize(image);
         var region = new RectD(image.Left, image.Top, image.Left + image.Width, image.Top + image.Height);
-        _snapshot = TextLayout.Build(region, lines, image.TileFingerprints());
+        _snapshot = TextLayout.Build(region, lines, image.TileFingerprints(), image);
+        _snapshotVersion++;
         _lastContentCheck = Stopwatch.GetTimestamp();
         if (_debug) Log.Write($"OCR {image.Width}x{image.Height} @({image.Left},{image.Top}): {lines.Count} linii, {_snapshot.Paragraphs.Count} akapitów, {sw.ElapsedMilliseconds} ms");
     }

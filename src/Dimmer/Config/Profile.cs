@@ -13,6 +13,8 @@ public enum FocusMode
     ActiveWindow,
     /// <summary>Jasna linia / zdanie / akapit pod kursorem (rozpoznawanie tekstu OCR).</summary>
     Text,
+    /// <summary>Jasny element interfejsu pod kursorem: obrazek, tabela, akapit, przycisk… (UI Automation).</summary>
+    Element,
 }
 
 /// <summary>Jaki kawałek tekstu podświetlać w trybie Text.</summary>
@@ -122,6 +124,7 @@ public sealed class Profile
         FocusMode.Ruler => "Linijka",
         FocusMode.ActiveWindow => "Aktywne okno",
         FocusMode.Text => "Tekst pod myszką",
+        FocusMode.Element => "Element pod myszką",
         _ => mode.ToString(),
     };
 

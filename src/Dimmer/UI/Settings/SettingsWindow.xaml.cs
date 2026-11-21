@@ -47,6 +47,7 @@ public partial class SettingsWindow : Window
             (FocusMode.Spotlight, "Prostokąt za myszką"),
             (FocusMode.Ruler, "Linijka do czytania"),
             (FocusMode.Text, "Tekst pod myszką (linia / zdanie / akapit)"),
+            (FocusMode.Element, "Element pod myszką (obrazek, tabela, ramka…)"),
             (FocusMode.ActiveWindow, "Tylko aktywne okno"));
         FillCombo(TextUnitBox,
             (TextUnit.Line, "Linia"),
@@ -213,21 +214,24 @@ public partial class SettingsWindow : Window
         var mode = _selected?.Mode ?? FocusMode.Spotlight;
         bool spotlight = mode == FocusMode.Spotlight;
         bool text = mode == FocusMode.Text;
+        bool pointer = mode is FocusMode.Text or FocusMode.Element;
         bool follows = mode is FocusMode.Spotlight or FocusMode.Ruler;
-        WidthRow.IsEnabled = spotlight || text;
-        HeightRow.IsEnabled = follows || text;
+        WidthRow.IsEnabled = spotlight || pointer;
+        HeightRow.IsEnabled = follows || pointer;
         OffsetXRow.IsEnabled = spotlight;
         OffsetYRow.IsEnabled = follows;
-        DeadZoneRow.IsEnabled = follows || text;
+        DeadZoneRow.IsEnabled = follows || pointer;
         AxisBox.IsEnabled = follows;
         RulerSpanBox.IsEnabled = mode == FocusMode.Ruler;
-        TextSection.IsEnabled = text;
-        TextSection.Opacity = text ? 1 : 0.55;
+        TextSection.IsEnabled = pointer;
+        TextSection.Opacity = pointer ? 1 : 0.55;
+        TextUnitBox.IsEnabled = text;
         ModeHint.Text = mode switch
         {
             FocusMode.Spotlight => "Jasny prostokąt podąża za myszką. Rozmiar zmienisz też bez okna: prawy Ctrl + przeciągnij myszą.",
             FocusMode.Ruler => "Poziomy pas na szerokość okna — idealny do czytania linijka po linijce. Wysokość: prawy Ctrl + kółko.",
             FocusMode.Text => "Dimmer rozpoznaje tekst na ekranie i rozjaśnia linię, zdanie albo akapit pod kursorem — w każdym programie, także w PDF-ach i na slajdach. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt (rozmiar niżej).",
+            FocusMode.Element => "Jasny zostaje element pod kursorem: akapit, obrazek, tabela, punkt listy, przycisk. Prawy Ctrl + kółko w górę — większy element (np. komórka → wiersz → tabela), w dół — mniejszy. Prawy Ctrl + ↓ / ↑ — sąsiedni element. Działa w przeglądarkach, Wordzie i większości programów.",
             _ => "Jasne zostaje tylko okno, w którym pracujesz. Siła przyciemnienia: prawy Ctrl + kółko.",
         };
     }
@@ -250,13 +254,13 @@ public partial class SettingsWindow : Window
             (key, "krótko — włącz / wyłącz przyciemnianie"),
             ($"{key} (przytrzymaj)", "zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę"),
             ($"{key} + 1…9", "wybierz profil (i włącz)"),
-            ($"{key} + M", "następny tryb: prostokąt → linijka → tekst pod myszką → aktywne okno"),
-            ($"{key} + ↓ / ↑", "tekst pod myszką: następna / poprzednia linia, zdanie albo akapit (bez ruszania myszą)"),
+            ($"{key} + M", "następny tryb: prostokąt → linijka → tekst → element → aktywne okno"),
+            ($"{key} + ↓ / ↑", "tekst: następna / poprzednia linia, zdanie albo akapit; element: sąsiedni element (bez ruszania myszą)"),
             ($"{key} + B", "blokada osi — prostokąt rusza się tylko w pionie"),
             ($"{key} + P", "przypnij jasny fragment w miejscu / odepnij"),
             ($"{key} + przeciągnij myszą", "rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej"),
-            ($"{key} + kółko", "wysokość; w trybie tekstu: w górę — większy kawałek (linia → zdanie → akapit), w dół — mniejszy; w „aktywnym oknie” — siła przyciemnienia"),
-            ($"{key} + Shift + kółko", "szerokość (w linijce i trybie tekstu — siła przyciemnienia)"),
+            ($"{key} + kółko", "wysokość; tekst: w górę — większy kawałek (linia → zdanie → akapit); element: w górę — większy element (komórka → tabela); „aktywne okno” — siła przyciemnienia"),
+            ($"{key} + Shift + kółko", "szerokość (w linijce, trybie tekstu i elementu — siła przyciemnienia)"),
             ("Lewy klik na ikonie", "włącz / wyłącz"),
         ];
 

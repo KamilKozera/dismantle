@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Dimmer.Config;
 using Dimmer.Core;
+using Dimmer.Element;
 using Dimmer.Input;
 using Dimmer.Rendering;
 using Dimmer.Text;
@@ -21,6 +22,7 @@ internal sealed class DimmerApp : ApplicationContext
     private readonly FocusController _controller;
     private readonly DimmerKeyHandler _keys;
     private readonly TextTracker _text;
+    private readonly ElementTracker _element;
     private readonly NotifyIcon _tray;
     private readonly Osd _osd;
     private readonly Icon _iconOn = IconFactory.Create(true);
@@ -58,10 +60,16 @@ internal sealed class DimmerApp : ApplicationContext
         // Tekst pod myszką: OCR w osobnym wątku, wynik czyta renderer.
         _text = new TextTracker(() => _controller.GetTextRequest(), () => _controller.NotifyTextChanged());
         _controller.SetTextSource(() => _text.Current);
+
+        // Element pod myszką: UI Automation w osobnym wątku.
+        _element = new ElementTracker(() => _controller.GetElementRequest(), () => _controller.NotifyTextChanged());
+        _controller.SetElementSource(() => _element.Current);
+
         _controller.Changed += () =>
         {
             _renderer?.Wake();
             _text.Wake();
+            _element.Wake();
         };
         if (!_text.OcrAvailable) Log.Write($"OCR niedostępny: {_text.OcrDescription}");
 
@@ -79,12 +87,19 @@ internal sealed class DimmerApp : ApplicationContext
         {
             IsOverlayVisible = () => _controller.EffectiveVisible,
             CanDragResize = () => _controller.CanResize,
-            CanNavigateText = () => _controller.IsTextModeVisible,
+            CanNavigateText = () => _controller.IsTextModeVisible || _controller.IsElementModeVisible,
         };
         _keys.Action += DoAction;
         _keys.HoldChanged += held => _controller.SetInvertHeld(held);
         _keys.Wheel += (notches, shift) =>
         {
+            if (!shift && _controller.IsElementModeVisible)
+            {
+                // Element: kółko w górę — większy element (rodzic), w dół — mniejszy.
+                var description = _element.ChangeLevel(notches);
+                if (description is not null) Osd(description);
+                return;
+            }
             var text = _controller.AdjustWithWheel(notches, shift);
             if (text is null) return;
             _store.RequestSave();
@@ -158,11 +173,13 @@ internal sealed class DimmerApp : ApplicationContext
                 break;
             }
             case DimmerAction.NextText:
-                _text.Navigate(+1);
-                break;
             case DimmerAction.PreviousText:
-                _text.Navigate(-1);
+            {
+                int dir = action == DimmerAction.NextText ? +1 : -1;
+                if (_controller.Mode == FocusMode.Element) _element.Navigate(dir);
+                else _text.Navigate(dir);
                 break;
+            }
             case DimmerAction.ToggleAxisLock:
             {
                 var a = _controller.ToggleAxisLock();
@@ -408,6 +425,7 @@ internal sealed class DimmerApp : ApplicationContext
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _keys.Dispose();
         _text.Dispose();
+        _element.Dispose();
         _renderer?.Dispose();
         _renderer = null;
         foreach (var w in _windows) w.Dispose();
