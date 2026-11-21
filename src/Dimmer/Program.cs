@@ -1,17 +1,28 @@
+using System.Windows.Forms;
+
 namespace Dimmer;
 
 internal static class Program
 {
+    private const string MutexName = @"Local\Dimmer-7f3c2a1e-single-instance";
+    private const string ShowSettingsEventName = @"Local\Dimmer-7f3c2a1e-show-settings";
+
     [STAThread]
     private static void Main(string[] args)
     {
-        using var mutex = new Mutex(initiallyOwned: true, @"Local\Dimmer-7f3c2a1e-single-instance", out bool isFirst);
+        using var mutex = new Mutex(initiallyOwned: true, MutexName, out bool isFirst);
         if (!isFirst)
         {
-            MessageBox.Show("Dimmer już działa — jego ikona jest w zasobniku obok zegara.", "Dimmer",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            // Dimmer już działa — poproś go o otwarcie ustawień.
+            if (EventWaitHandle.TryOpenExisting(ShowSettingsEventName, out var existing))
+            {
+                existing.Set();
+                existing.Dispose();
+            }
             return;
         }
+
+        using var showSettings = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSettingsEventName);
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Util.Log.Write($"Nieobsłużony wyjątek (UI): {e.Exception}");
@@ -19,6 +30,6 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         bool startEnabled = args.Any(a => a.Equals("--on", StringComparison.OrdinalIgnoreCase));
-        Application.Run(new DimmerApp(startEnabled));
+        Application.Run(new DimmerApp(startEnabled, showSettings));
     }
 }

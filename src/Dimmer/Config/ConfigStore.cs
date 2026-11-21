@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -112,6 +113,21 @@ public sealed class ConfigStore : IDisposable
         File.WriteAllText(tmp, text);
         _lastWrittenText = text;
         File.Move(tmp, FilePath, overwrite: true);
+    }
+
+    /// <summary>Zapamiętaj obecny stan (do "Cofnij zmiany").</summary>
+    public string TakeSnapshot()
+    {
+        Config.Normalize();
+        return JsonSerializer.Serialize(Config, JsonOptions);
+    }
+
+    /// <summary>Przywróć stan zapamiętany przez TakeSnapshot i zapisz go.</summary>
+    public AppConfig RestoreSnapshot(string snapshot)
+    {
+        Config = Parse(snapshot);
+        Save();
+        return Config;
     }
 
     private static AppConfig Parse(string text)

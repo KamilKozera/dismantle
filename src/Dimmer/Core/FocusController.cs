@@ -23,12 +23,13 @@ public sealed class FrameState
 
 /// <summary>
 /// Stan dimmera: włączony/wyłączony, aktywny profil, tryb, wygładzony prostokąt.
-/// Metody wywołuje wątek UI (skróty), a Update — wątek renderujący; wszystko pod jedną blokadą.
+/// Metody wywołuje wątek UI (skróty, ustawienia), a Update — wątek renderujący; wszystko pod jedną blokadą.
 /// </summary>
 public sealed class FocusController
 {
     private readonly object _lock = new();
     private readonly HashSet<IntPtr> _ownWindows = new();
+    private readonly List<IntPtr> _brightWindows = new();
     private AppConfig _config;
     private Profile _profile;
     private IReadOnlyList<MonitorInfo> _monitors = [];
@@ -38,6 +39,16 @@ public sealed class FocusController
     private FocusMode _mode;
     private AxisLock _axisLock;
     private bool _frozen;
+
+    // Ostatnio zastosowane wartości z profilu (żeby wykryć zmianę w ustawieniach)
+    private FocusMode _syncedMode;
+    private AxisLock _syncedAxis;
+
+    // Rozciąganie myszą
+    private bool _resizing;
+    private double _resizeStartX, _resizeStartY, _resizeStartW, _resizeStartH;
+    private double _resizeCX, _resizeCY, _resizeScale, _resizeSignX, _resizeSignY;
+    private double _resizeSpanLeft, _resizeSpanRight;
 
     // Stan animacji (używany tylko w Update, pod blokadą)
     private double _visibility;
@@ -57,8 +68,8 @@ public sealed class FocusController
     {
         _config = config;
         _profile = config.GetActiveProfile();
-        _mode = _profile.Mode;
-        _axisLock = _profile.AxisLock;
+        _mode = _syncedMode = _profile.Mode;
+        _axisLock = _syncedAxis = _profile.AxisLock;
         _enabled = config.StartEnabled;
     }
 
@@ -70,6 +81,9 @@ public sealed class FocusController
     public AxisLock AxisLock { get { lock (_lock) return _axisLock; } }
     public bool Frozen { get { lock (_lock) return _frozen; } }
     public Profile Profile { get { lock (_lock) return _profile; } }
+
+    /// <summary>Czy w obecnym trybie da się zmieniać rozmiar myszą.</summary>
+    public bool CanResize { get { lock (_lock) return _mode is FocusMode.Spotlight or FocusMode.Ruler; } }
 
     // ---------------- Zmiany stanu (z wątku UI) ----------------
 
@@ -93,23 +107,56 @@ public sealed class FocusController
         }
     }
 
+    /// <summary>Okna, które zawsze mają zostać jasne (np. okno ustawień).</summary>
+    public void SetBrightWindows(IEnumerable<IntPtr> handles)
+    {
+        lock (_lock)
+        {
+            _brightWindows.Clear();
+            _brightWindows.AddRange(handles.Where(h => h != IntPtr.Zero));
+        }
+        Changed?.Invoke();
+    }
+
     /// <summary>Nowa konfiguracja (np. po edycji config.json).</summary>
     public void ApplyConfig(AppConfig config)
     {
         lock (_lock)
         {
-            var oldName = _profile.Name;
-            var oldMode = _profile.Mode;
             _config = config;
-            _profile = config.GetActiveProfile();
-            if (_profile.Name != oldName || _profile.Mode != oldMode)
-            {
-                _mode = _profile.Mode;
-                _frozen = false;
-            }
-            _axisLock = _profile.AxisLock;
+            SyncProfile();
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Zmiana ustawień (z okna ustawień). Tryb i blokada osi są brane z profilu, jeśli się zmieniły.</summary>
+    public void Edit(Action<AppConfig> edit)
+    {
+        lock (_lock)
+        {
+            edit(_config);
+            SyncProfile();
+        }
+        Changed?.Invoke();
+    }
+
+    private void SyncProfile()
+    {
+        var p = _config.GetActiveProfile();
+        bool other = !ReferenceEquals(p, _profile);
+        if (other || p.Mode != _syncedMode)
+        {
+            _mode = p.Mode;
+            _frozen = false;
+        }
+        if (other || p.AxisLock != _syncedAxis)
+        {
+            _axisLock = p.AxisLock;
+            _hasAnchor = false;
+        }
+        _profile = p;
+        _syncedMode = p.Mode;
+        _syncedAxis = p.AxisLock;
     }
 
     public void SetEnabled(bool enabled)
@@ -142,22 +189,29 @@ public sealed class FocusController
         Changed?.Invoke();
     }
 
-    public Profile SelectProfile(int index)
+    /// <summary>Wybierz profil według numeru (0 = pierwszy) i włącz przyciemnianie.</summary>
+    public Profile? SelectProfile(int index)
     {
         Profile p;
         lock (_lock)
         {
-            if (index < 0 || index >= _config.Profiles.Count) return _profile;
+            if (index < 0 || index >= _config.Profiles.Count) return null;
             p = _config.Profiles[index];
+        }
+        SelectProfile(p, enable: true);
+        return p;
+    }
+
+    public void SelectProfile(Profile p, bool enable)
+    {
+        lock (_lock)
+        {
             _config.ActiveProfile = p.Name;
-            _profile = p;
-            _mode = p.Mode;
-            _axisLock = p.AxisLock;
-            _frozen = false;
-            _enabled = true;
+            _profile = null!; // wymuś pełne przełączenie (tryb, blokada osi)
+            SyncProfile();
+            if (enable) _enabled = true;
         }
         Changed?.Invoke();
-        return p;
     }
 
     public FocusMode NextMode()
@@ -250,6 +304,56 @@ public sealed class FocusController
         return result;
     }
 
+    // ---------------- Rozciąganie myszą ----------------
+
+    /// <summary>
+    /// Początek rozciągania: od teraz ruch myszy zmienia rozmiar fragmentu (który stoi w miejscu).
+    /// W prawo/w dół — większy, w lewo/w górę — mniejszy; gdy zaczniesz przy lewej/górnej krawędzi — odwrotnie.
+    /// </summary>
+    public bool BeginResize()
+    {
+        lock (_lock)
+        {
+            if (_mode is not (FocusMode.Spotlight or FocusMode.Ruler) || !_hasRect || _monitors.Count == 0) return false;
+            Win32.GetCursorPos(out var c);
+            _resizing = true;
+            _resizeStartX = c.X;
+            _resizeStartY = c.Y;
+            _resizeStartW = _profile.Width;
+            _resizeStartH = _profile.Height;
+            _resizeCX = _current.CenterX;
+            _resizeCY = _current.CenterY;
+            _resizeSpanLeft = _current.Left;
+            _resizeSpanRight = _current.Right;
+            _resizeScale = Monitors.FromPoint(_monitors, _resizeCX, _resizeCY).Scale;
+            _resizeSignX = c.X < _resizeCX - _current.Width * 0.125 ? -1 : 1;
+            _resizeSignY = c.Y < _resizeCY - _current.Height * 0.125 ? -1 : 1;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    public void EndResize()
+    {
+        lock (_lock)
+        {
+            if (!_resizing) return;
+            _resizing = false;
+            _hasAnchor = false;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Tekst z aktualnym rozmiarem (do podpowiedzi podczas rozciągania).</summary>
+    public string SizeText
+    {
+        get
+        {
+            lock (_lock)
+                return _mode == FocusMode.Ruler ? $"Wysokość: {_profile.Height:0}" : $"{_profile.Width:0} × {_profile.Height:0}";
+        }
+    }
+
     // ---------------- Klatka (wątek renderujący) ----------------
 
     public void Update(double dt, FrameState frame)
@@ -279,34 +383,55 @@ public sealed class FocusController
             var cursorMonitor = Monitors.FromPoint(_monitors, cursor.X, cursor.Y);
             double scale = cursorMonitor.Scale;
 
-            if (!_frozen || !_hasRect)
-            {
-                if (TryComputeTarget(p, cursor, cursorMonitor, scale, out var target))
-                    _target = target;
-                else if (!_hasRect)
-                    _target = cursorMonitor.Bounds;
-            }
-
             bool animating = _visibility > 0 && _visibility < 1;
-            if (!_hasRect || _snapNext)
+            if (_resizing)
             {
-                _current = _target;
+                _target = ComputeResizeTarget(p, cursor);
+                _current = _target; // bez opóźnienia — krawędź ma iść za kursorem
                 _hasRect = true;
-                _snapNext = false;
-            }
-            else if (!_current.CloseTo(_target, 0.25))
-            {
-                double k = p.Smoothing <= 0 ? 1 : 1 - Math.Exp(-dt / p.Smoothing);
-                _current = _current.Lerp(_target, k);
-                if (_current.CloseTo(_target, 0.25)) _current = _target;
-                else animating = true;
+                scale = _resizeScale;
             }
             else
             {
-                _current = _target;
+                if (!_frozen || !_hasRect)
+                {
+                    if (TryComputeTarget(p, cursor, cursorMonitor, scale, out var target))
+                        _target = target;
+                    else if (!_hasRect)
+                        _target = cursorMonitor.Bounds;
+                }
+
+                if (!_hasRect || _snapNext)
+                {
+                    _current = _target;
+                    _hasRect = true;
+                    _snapNext = false;
+                }
+                else if (!_current.CloseTo(_target, 0.25))
+                {
+                    double k = p.Smoothing <= 0 ? 1 : 1 - Math.Exp(-dt / p.Smoothing);
+                    _current = _current.Lerp(_target, k);
+                    if (_current.CloseTo(_target, 0.25)) _current = _target;
+                    else animating = true;
+                }
+                else
+                {
+                    _current = _target;
+                }
             }
 
             frame.Holes.Add(new Hole(_current, p.CornerRadius * scale));
+
+            // Okna, które zawsze mają być jasne (np. ustawienia)
+            foreach (var hwnd in _brightWindows)
+            {
+                if (frame.Holes.Count >= 8) break;
+                if (TryGetWindowBounds(hwnd, out var r, allowOwn: true))
+                {
+                    var m = Monitors.FromPoint(_monitors, r.CenterX, r.CenterY);
+                    frame.Holes.Add(new Hole(r, 8 * m.Scale));
+                }
+            }
 
             // Monitory: które przyciemniać
             if (_monitorFactors.Length != _monitors.Count) _monitorFactors = new float[_monitors.Count];
@@ -332,6 +457,23 @@ public sealed class FocusController
             frame.Glow = (float)(p.Glow * scale);
             frame.Animating = animating;
         }
+    }
+
+    private RectD ComputeResizeTarget(Profile p, Win32.POINT cursor)
+    {
+        double dx = (cursor.X - _resizeStartX) * _resizeSignX;
+        double dy = (cursor.Y - _resizeStartY) * _resizeSignY;
+        double s = _resizeScale;
+
+        p.Height = Math.Clamp(Math.Round(_resizeStartH + 2 * dy / s), 16, 8000);
+        if (_mode == FocusMode.Ruler)
+        {
+            double h = p.Height * s;
+            return new RectD(_resizeSpanLeft, _resizeCY - h / 2, _resizeSpanRight, _resizeCY + h / 2);
+        }
+
+        p.Width = Math.Clamp(Math.Round(_resizeStartW + 2 * dx / s), 40, 8000);
+        return RectD.FromCenter(_resizeCX, _resizeCY, p.Width * s, p.Height * s);
     }
 
     private bool TryComputeTarget(Profile p, Win32.POINT cursor, MonitorInfo monitor, double scale, out RectD target)
@@ -414,13 +556,13 @@ public sealed class FocusController
         "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow",
     };
 
-    private bool TryGetWindowBounds(IntPtr hwnd, out RectD bounds)
+    private bool TryGetWindowBounds(IntPtr hwnd, out RectD bounds, bool allowOwn = false)
     {
         bounds = default;
-        if (hwnd == IntPtr.Zero || _ownWindows.Contains(hwnd)) return false;
+        if (hwnd == IntPtr.Zero || (!allowOwn && _ownWindows.Contains(hwnd))) return false;
         if (!Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd)) return false;
         if (Win32.DwmGetWindowAttribute(hwnd, Win32.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return false;
-        if (ShellClasses.Contains(Win32.GetClassName(hwnd))) return false;
+        if (!allowOwn && ShellClasses.Contains(Win32.GetClassName(hwnd))) return false;
 
         Win32.RECT r;
         if (Win32.DwmGetWindowAttribute(hwnd, Win32.DWMWA_EXTENDED_FRAME_BOUNDS, out r, System.Runtime.InteropServices.Marshal.SizeOf<Win32.RECT>()) != 0 &&

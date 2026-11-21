@@ -1,15 +1,18 @@
 using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
 using Dimmer.Config;
 using Dimmer.Core;
 using Dimmer.Input;
 using Dimmer.Rendering;
 using Dimmer.UI;
+using Dimmer.UI.Settings;
 using Dimmer.Util;
 using Microsoft.Win32;
 
 namespace Dimmer;
 
-/// <summary>Łączy wszystkie części: konfigurację, nakładkę, klawisz dimmera i ikonę w zasobniku.</summary>
+/// <summary>Łączy wszystkie części: konfigurację, nakładkę, klawisz dimmera, zasobnik i okno ustawień.</summary>
 internal sealed class DimmerApp : ApplicationContext
 {
     private readonly SynchronizationContext _ui;
@@ -21,14 +24,25 @@ internal sealed class DimmerApp : ApplicationContext
     private readonly Icon _iconOn = IconFactory.Create(true);
     private readonly Icon _iconOff = IconFactory.Create(false);
     private readonly System.Windows.Forms.Timer _rebuildTimer = new() { Interval = 600 };
+    private readonly System.Windows.Forms.Timer _resizeOsdTimer = new() { Interval = 60 };
+    private readonly RegisteredWaitHandle? _showSettingsWait;
 
     private List<OverlayWindow> _windows = new();
     private OverlayRenderer? _renderer;
+    private SettingsWindow? _settings;
     private int _renderFailures;
+    private bool _resizing;
 
-    public DimmerApp(bool startEnabled)
+    public DimmerApp(bool startEnabled, EventWaitHandle? showSettingsSignal)
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
+
+        // WPF (okno ustawień) w aplikacji WinForms: jeden obiekt Application dla motywu Fluent.
+        if (System.Windows.Application.Current is null)
+        {
+            _ = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+            System.Windows.Application.Current!.ThemeMode = System.Windows.ThemeMode.System;
+        }
 
         _store = new ConfigStore(_ui);
         _store.Load();
@@ -50,16 +64,22 @@ internal sealed class DimmerApp : ApplicationContext
             if (e.Button == MouseButtons.Left) DoAction(DimmerAction.Toggle, -1);
         };
 
-        _keys = new DimmerKeyHandler(_ui, cfg.DimmerKey, cfg.HoldDelayMs);
-        _keys.CanUseWheel = () => _controller.EffectiveVisible;
+        _keys = new DimmerKeyHandler(_ui, cfg.DimmerKey, cfg.HoldDelayMs)
+        {
+            IsOverlayVisible = () => _controller.EffectiveVisible,
+            CanDragResize = () => _controller.CanResize,
+        };
         _keys.Action += DoAction;
         _keys.HoldChanged += held => _controller.SetInvertHeld(held);
         _keys.Wheel += (notches, shift) =>
         {
             var text = _controller.AdjustWithWheel(notches, shift);
             _store.RequestSave();
+            _settings?.RefreshValues();
             Osd(text);
         };
+        _keys.DragResize += OnDragResize;
+        _resizeOsdTimer.Tick += (_, _) => Osd(_controller.SizeText);
 
         _rebuildTimer.Tick += (_, _) =>
         {
@@ -69,6 +89,13 @@ internal sealed class DimmerApp : ApplicationContext
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
+        if (showSettingsSignal is not null)
+        {
+            // Ponowne uruchomienie Dimmer.exe otwiera ustawienia w już działającej kopii.
+            _showSettingsWait = ThreadPool.RegisterWaitForSingleObject(showSettingsSignal,
+                (_, _) => _ui.Post(_ => OpenSettings(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+        }
+
         RebuildOverlay();
         UpdateTray();
 
@@ -76,8 +103,9 @@ internal sealed class DimmerApp : ApplicationContext
         {
             var key = DimmerKeyHandler.KeyDisplayName(cfg.DimmerKey);
             ShowBalloon("Dimmer działa w zasobniku",
-                $"{key} — włącz/wyłącz. Przytrzymaj {key} — zerknij.\n{key}+1…9 — profile, {key}+M — tryb, {key}+kółko — rozmiar.",
+                $"{key} — włącz/wyłącz. Przytrzymaj {key} — zerknij.\nUstawienia: prawy klik na ikonie.",
                 ToolTipIcon.Info);
+            _ui.Post(_ => OpenSettings(), null);
         }
     }
 
@@ -95,20 +123,20 @@ internal sealed class DimmerApp : ApplicationContext
             }
             case DimmerAction.Profile:
             {
-                if (profileIndex < 0 || profileIndex >= _store.Config.Profiles.Count)
+                var p = _controller.SelectProfile(profileIndex);
+                if (p is null)
                 {
                     Osd($"Brak profilu {profileIndex + 1}");
                     break;
                 }
-                var p = _controller.SelectProfile(profileIndex);
                 _store.RequestSave();
+                _settings?.RefreshValues();
                 Osd($"{profileIndex + 1}. {p.Name}");
                 break;
             }
             case DimmerAction.NextMode:
             {
                 var m = _controller.NextMode();
-                if (!_controller.Enabled) _controller.SetEnabled(true);
                 Osd($"Tryb: {Profile.ModeName(m)}");
                 break;
             }
@@ -120,13 +148,34 @@ internal sealed class DimmerApp : ApplicationContext
             }
             case DimmerAction.ToggleFreeze:
             {
-                if (!_controller.EffectiveVisible) break;
                 bool f = _controller.ToggleFrozen();
                 Osd(f ? "Przypięte w miejscu" : "Odpięte — podąża za myszką");
                 break;
             }
         }
         UpdateTray();
+    }
+
+    private void OnDragResize(bool start)
+    {
+        if (start)
+        {
+            _resizing = _controller.BeginResize();
+            if (_resizing)
+            {
+                Osd(_controller.SizeText);
+                _resizeOsdTimer.Start();
+            }
+            return;
+        }
+
+        if (!_resizing) return;
+        _resizing = false;
+        _resizeOsdTimer.Stop();
+        _controller.EndResize();
+        _store.RequestSave();
+        _settings?.RefreshValues();
+        Osd(_controller.SizeText);
     }
 
     private void Osd(string text)
@@ -136,10 +185,55 @@ internal sealed class DimmerApp : ApplicationContext
 
     private void OnConfigReloaded(AppConfig cfg)
     {
+        ApplyConfig(cfg);
+        _settings?.ReloadFromStore();
+        Osd("Wczytano nowe ustawienia");
+    }
+
+    /// <summary>Cała konfiguracja podmieniona (plik zmieniony z zewnątrz albo "Cofnij zmiany").</summary>
+    private void ApplyConfig(AppConfig cfg)
+    {
         _controller.ApplyConfig(cfg);
+        OnGeneralSettingsChanged();
+    }
+
+    private void OnGeneralSettingsChanged()
+    {
+        var cfg = _store.Config;
         _keys.Configure(cfg.DimmerKey, cfg.HoldDelayMs);
         UpdateTray();
-        Osd("Wczytano nowe ustawienia");
+    }
+
+    // ---------------- Okno ustawień ----------------
+
+    private void OpenSettings()
+    {
+        if (_settings is not null)
+        {
+            if (_settings.WindowState == System.Windows.WindowState.Minimized)
+                _settings.WindowState = System.Windows.WindowState.Normal;
+            _settings.Activate();
+            return;
+        }
+
+        try
+        {
+            var window = new SettingsWindow(_store, _controller, OnGeneralSettingsChanged, ApplyConfig);
+            System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
+            window.Closed += (_, _) =>
+            {
+                _settings = null;
+                UpdateTray();
+            };
+            _settings = window;
+            window.Show();
+            window.Activate();
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Nie udało się otworzyć ustawień: {ex}");
+            ShowBalloon("Nie udało się otworzyć ustawień", ex.Message, ToolTipIcon.Error);
+        }
     }
 
     // ---------------- Nakładka ----------------
@@ -205,6 +299,12 @@ internal sealed class DimmerApp : ApplicationContext
         var cfg = _store.Config;
         var key = DimmerKeyHandler.KeyDisplayName(cfg.DimmerKey);
 
+        var settings = new ToolStripMenuItem("Ustawienia…");
+        settings.Font = new Font(settings.Font, FontStyle.Bold);
+        settings.Click += (_, _) => OpenSettings();
+        menu.Items.Add(settings);
+        menu.Items.Add(new ToolStripSeparator());
+
         var enabled = new ToolStripMenuItem("Przyciemnianie włączone") { Checked = _controller.Enabled, ShortcutKeyDisplayString = key };
         enabled.Click += (_, _) => DoAction(DimmerAction.Toggle, -1);
         menu.Items.Add(enabled);
@@ -246,6 +346,7 @@ internal sealed class DimmerApp : ApplicationContext
             {
                 _controller.SetDimOpacity(value);
                 _store.RequestSave();
+                _settings?.RefreshValues();
             };
             opacity.DropDownItems.Add(item);
         }
@@ -261,72 +362,9 @@ internal sealed class DimmerApp : ApplicationContext
 
         menu.Items.Add(new ToolStripSeparator());
 
-        var edit = new ToolStripMenuItem("Edytuj ustawienia (config.json)");
-        edit.Click += (_, _) => OpenConfigFile();
-        menu.Items.Add(edit);
-
-        var folder = new ToolStripMenuItem("Otwórz folder ustawień");
-        folder.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_store.Directory}\"") { UseShellExecute = true });
-        menu.Items.Add(folder);
-
-        var autostart = new ToolStripMenuItem("Uruchamiaj z Windowsem") { Checked = SafeAutostartEnabled() };
-        autostart.Click += (_, _) =>
-        {
-            try { Autostart.Set(!SafeAutostartEnabled()); }
-            catch (Exception ex) { ShowBalloon("Nie udało się zmienić autostartu", ex.Message, ToolTipIcon.Warning); }
-        };
-        menu.Items.Add(autostart);
-
-        var help = new ToolStripMenuItem("Skróty klawiszowe…");
-        help.Click += (_, _) => ShowHelp();
-        menu.Items.Add(help);
-
-        menu.Items.Add(new ToolStripSeparator());
-
         var exit = new ToolStripMenuItem("Zakończ");
         exit.Click += (_, _) => ExitThread();
         menu.Items.Add(exit);
-    }
-
-    private static bool SafeAutostartEnabled()
-    {
-        try { return Autostart.IsEnabled; }
-        catch { return false; }
-    }
-
-    private void OpenConfigFile()
-    {
-        _store.Save();
-        try
-        {
-            Process.Start(new ProcessStartInfo(_store.FilePath) { UseShellExecute = true });
-        }
-        catch
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_store.FilePath}\"") { UseShellExecute = true });
-        }
-    }
-
-    private void ShowHelp()
-    {
-        var key = DimmerKeyHandler.KeyDisplayName(_store.Config.DimmerKey);
-        MessageBox.Show(
-            $"""
-            {key} (krótko) — włącz / wyłącz przyciemnianie
-            {key} (przytrzymaj) — chwilowo odwróć: zerknij na cały ekran albo przyciemnij na chwilę
-            {key} + 1…9 — wybierz profil
-            {key} + M — następny tryb (prostokąt → linijka → aktywne okno)
-            {key} + B — blokada osi (prostokąt rusza się tylko w pionie)
-            {key} + P — przypnij fragment w miejscu / odepnij
-            {key} + kółko myszy — wysokość (w trybie „aktywne okno” — przyciemnienie)
-            {key} + Shift + kółko — szerokość (w linijce — przyciemnienie)
-
-            Ustawienia: {_store.FilePath}
-            Zmiany w pliku są wczytywane od razu po zapisaniu.
-            """,
-            "Dimmer — skróty",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
     }
 
     private void ShowBalloon(string title, string text, ToolTipIcon icon)
@@ -341,6 +379,8 @@ internal sealed class DimmerApp : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _settings?.Close();
+        _showSettingsWait?.Unregister(null);
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _keys.Dispose();
@@ -353,6 +393,7 @@ internal sealed class DimmerApp : ApplicationContext
         _tray.Dispose();
         _osd.Dispose();
         _rebuildTimer.Dispose();
+        _resizeOsdTimer.Dispose();
         base.ExitThreadCore();
     }
 }

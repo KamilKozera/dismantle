@@ -1,3 +1,4 @@
+using System.Windows.Forms;
 using Dimmer.Native;
 
 namespace Dimmer.Input;
@@ -17,8 +18,9 @@ public enum DimmerAction
 /// <list type="bullet">
 /// <item>krótkie naciśnięcie (samo) — włącz/wyłącz,</item>
 /// <item>przytrzymanie (samo) — chwilowe odwrócenie stanu (zerknięcie / przyciemnienie na chwilę),</item>
-/// <item>+1…9 — profil, +M — tryb, +B — blokada osi, +P — przypięcie,</item>
-/// <item>+kółko myszy — rozmiar (z Shift — szerokość / przyciemnienie).</item>
+/// <item>+1…9 — profil; gdy przyciemnienie jest widoczne: +M — tryb, +B — blokada osi, +P — przypięcie,</item>
+/// <item>+kółko myszy — rozmiar (z Shift — szerokość / przyciemnienie),</item>
+/// <item>+przeciąganie lewym przyciskiem — rozciąganie jasnego fragmentu.</item>
 /// </list>
 /// Pozostałe kombinacje (np. prawy Ctrl+C) działają normalnie.
 /// Wszystkie zdarzenia są wywoływane w wątku UI, już po powrocie z haka.
@@ -26,6 +28,7 @@ public enum DimmerAction
 internal sealed class DimmerKeyHandler : IDisposable
 {
     private const int VK_SHIFT = 0x10;
+    private const int WM_LBUTTONUP = 0x0202;
 
     private readonly SynchronizationContext _ui;
     private readonly KeyboardHook _keyboard;
@@ -38,12 +41,13 @@ internal sealed class DimmerKeyHandler : IDisposable
     private bool _down;
     private bool _comboUsed;
     private bool _holdActive;
+    private bool _dragging;
 
     public DimmerKeyHandler(SynchronizationContext ui, string keyName, int holdDelayMs)
     {
         _ui = ui;
         _vk = ParseKey(keyName);
-        _holdTimer = new System.Windows.Forms.Timer { Interval = holdDelayMs };
+        _holdTimer = new System.Windows.Forms.Timer { Interval = Math.Clamp(holdDelayMs, 100, 2000) };
         _holdTimer.Tick += (_, _) => OnHoldTimer();
         _releaseWatch = new System.Windows.Forms.Timer { Interval = 150 };
         _releaseWatch.Tick += (_, _) => CheckStuckKey();
@@ -60,26 +64,20 @@ internal sealed class DimmerKeyHandler : IDisposable
     /// <summary>Kółko myszy z klawiszem dimmera: (liczba "ząbków", czy wciśnięty Shift).</summary>
     public event Action<double, bool>? Wheel;
 
-    /// <summary>Czy kółko ma zmieniać rozmiar (tylko gdy przyciemnienie jest widoczne).</summary>
-    public Func<bool> CanUseWheel { get; set; } = () => true;
+    /// <summary>Początek (true) / koniec (false) rozciągania fragmentu myszą.</summary>
+    public event Action<bool>? DragResize;
+
+    /// <summary>Czy przyciemnienie jest teraz widoczne (wtedy działają M/B/P i kółko).</summary>
+    public Func<bool> IsOverlayVisible { get; set; } = () => true;
+
+    /// <summary>Czy w obecnym trybie da się rozciągać fragment myszą.</summary>
+    public Func<bool> CanDragResize { get; set; } = () => true;
 
     public void Configure(string keyName, int holdDelayMs)
     {
         _vk = ParseKey(keyName);
         _holdTimer.Interval = Math.Clamp(holdDelayMs, 100, 2000);
     }
-
-    public static string KeyDisplayName(string keyName) => ParseKey(keyName) switch
-    {
-        0xA3 => "Prawy Ctrl",
-        0xA1 => "Prawy Shift",
-        0x5D => "Menu",
-        0x91 => "Scroll Lock",
-        0x13 => "Pause",
-        0x2D => "Insert",
-        var vk when vk is >= 0x7C and <= 0x87 => $"F{vk - 0x7C + 13}",
-        var vk => ((Keys)vk).ToString(),
-    };
 
     // ---------------- Klawiatura ----------------
 
@@ -120,6 +118,9 @@ internal sealed class DimmerKeyHandler : IDisposable
         _holdTimer.Stop();
         if (action is null) return false; // zwykły skrót (np. Ctrl+C) — przepuść
 
+        // Litery tylko gdy przyciemnienie jest widoczne — inaczej Ctrl+B/P/M działają w programach normalnie.
+        if (action != DimmerAction.Profile && !IsOverlayVisible()) return false;
+
         EndHold();
         _swallowedKeys.Add(vk);
         _ui.Post(_ => Action?.Invoke(action.Value, profile), null);
@@ -145,7 +146,7 @@ internal sealed class DimmerKeyHandler : IDisposable
         _down = false;
         _holdTimer.Stop();
         _releaseWatch.Stop();
-        _mouse.Uninstall();
+        if (!_dragging) _mouse.Uninstall(); // przy przeciąganiu odinstaluj dopiero po puszczeniu przycisku
 
         if (_holdActive)
         {
@@ -184,6 +185,18 @@ internal sealed class DimmerKeyHandler : IDisposable
 
     private bool OnMouse(int message, in Win32.MSLLHOOKSTRUCT data)
     {
+        if (_dragging)
+        {
+            if (message == WM_LBUTTONUP)
+            {
+                _dragging = false;
+                if (!_down) _mouse.Uninstall();
+                _ui.Post(_ => DragResize?.Invoke(false), null);
+                return true; // zjedz puszczenie — wciśnięcie też zjedliśmy
+            }
+            return false; // ruch myszy przepuszczamy (kursor ma się ruszać)
+        }
+
         if (!_down) return false;
 
         switch (message)
@@ -194,7 +207,7 @@ internal sealed class DimmerKeyHandler : IDisposable
                 _comboUsed = true;
                 _holdTimer.Stop();
                 EndHold();
-                if (!CanUseWheel()) return false;
+                if (!IsOverlayVisible()) return false;
 
                 double notches = (short)(data.mouseData >> 16) / 120.0;
                 bool shift = message == Win32.WM_MOUSEHWHEEL || Win32.IsKeyDown(VK_SHIFT);
@@ -202,6 +215,15 @@ internal sealed class DimmerKeyHandler : IDisposable
                 return true;
             }
             case Win32.WM_LBUTTONDOWN:
+            {
+                _comboUsed = true;
+                _holdTimer.Stop();
+                if (_holdActive || !IsOverlayVisible() || !CanDragResize()) return false;
+
+                _dragging = true;
+                _ui.Post(_ => DragResize?.Invoke(true), null);
+                return true; // klik nie trafi do programu pod spodem
+            }
             case Win32.WM_RBUTTONDOWN:
             case Win32.WM_MBUTTONDOWN:
             case Win32.WM_XBUTTONDOWN:
@@ -217,6 +239,31 @@ internal sealed class DimmerKeyHandler : IDisposable
     }
 
     // ---------------- Nazwy klawiszy ----------------
+
+    /// <summary>Klawisze, które można wybrać w ustawieniach: (wartość w config.json, nazwa wyświetlana).</summary>
+    public static readonly (string Value, string Display)[] SupportedKeys =
+    [
+        ("RightCtrl", "Prawy Ctrl"),
+        ("RightShift", "Prawy Shift"),
+        ("Apps", "Menu (klawisz kontekstowy)"),
+        ("ScrollLock", "Scroll Lock"),
+        ("Pause", "Pause / Break"),
+        ("Insert", "Insert"),
+        ("F13", "F13"), ("F14", "F14"), ("F15", "F15"), ("F16", "F16"),
+        ("F17", "F17"), ("F18", "F18"), ("F19", "F19"), ("F20", "F20"),
+    ];
+
+    public static string KeyDisplayName(string keyName) => ParseKey(keyName) switch
+    {
+        0xA3 => "Prawy Ctrl",
+        0xA1 => "Prawy Shift",
+        0x5D => "Menu",
+        0x91 => "Scroll Lock",
+        0x13 => "Pause",
+        0x2D => "Insert",
+        var vk when vk is >= 0x7C and <= 0x87 => $"F{vk - 0x7C + 13}",
+        var vk => ((Keys)vk).ToString(),
+    };
 
     public static int ParseKey(string? name)
     {

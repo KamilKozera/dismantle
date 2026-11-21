@@ -16,9 +16,32 @@ dotnet publish src/Dimmer -c Release -o dist
 ```
 
 Potem uruchom `dist\Dimmer.exe`. Ikona pojawi się w zasobniku obok zegara.
-W menu ikony (prawy klik) jest opcja **Uruchamiaj z Windowsem**.
+
+**Ustawienia:** prawy klik na ikonie → *Ustawienia…* albo po prostu uruchom
+`Dimmer.exe` jeszcze raz (gdy już działa, otworzy się okno ustawień).
+Tam jest też opcja **Uruchamiaj razem z Windowsem**.
 
 Parametr `--on` uruchamia od razu z włączonym przyciemnianiem.
+
+## Okno ustawień
+
+- **Profile** — lista profili (dodaj, duplikuj, usuń, zmień kolejność); numer na liście to skrót
+  Prawy Ctrl + numer. Zaznaczony profil jest aktywny.
+- Suwaki: rozmiar, przesunięcie, przyciemnienie, kolor, zaokrąglenie rogów, miękka krawędź,
+  obwódka, poświata, płynność ruchu, strefa martwa, blokada osi, monitory, szerokość linijki.
+- **Podgląd na ekranie** — przyciemnienie jest włączone, a każda zmiana widoczna od razu;
+  samo okno ustawień zawsze zostaje jasne.
+- Wszystko zapisuje się samo. **Cofnij zmiany** przywraca stan z chwili otwarcia okna.
+- Zakładka **Ogólne**: klawisz dimmera, czas przytrzymania, autostart, podpowiedzi na ekranie.
+
+> GlazeWM układa okno ustawień w kafelek. Jeśli wolisz, żeby pływało nad innymi oknami,
+> dopisz w `~/.glzr/glazewm/config.yaml` w sekcji `window_rules`:
+>
+> ```yaml
+>   - commands: ['set-floating']
+>     match:
+>       - window_process: { equals: 'Dimmer' }
+> ```
 
 ## Sterowanie
 
@@ -30,15 +53,18 @@ Wszystko robi się jednym **klawiszem dimmera** — domyślnie **prawy Ctrl**
 | Prawy Ctrl (krótko) | włącz / wyłącz przyciemnianie |
 | Prawy Ctrl (przytrzymaj) | chwilowo odwróć: gdy włączone — zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę |
 | Prawy Ctrl + 1…9 | wybierz profil (i włącz) |
+| Prawy Ctrl + przeciągnij myszą (lewy przycisk) | rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej |
+| Prawy Ctrl + kółko | wysokość (w trybie „aktywne okno” — siła przyciemnienia) |
+| Prawy Ctrl + Shift + kółko | szerokość (w linijce — siła przyciemnienia) |
 | Prawy Ctrl + M | następny tryb: prostokąt → linijka → aktywne okno |
 | Prawy Ctrl + B | blokada osi — prostokąt rusza się tylko w pionie |
 | Prawy Ctrl + P | przypnij jasny fragment w miejscu / odepnij |
-| Prawy Ctrl + kółko | wysokość (w trybie „aktywne okno” — siła przyciemnienia) |
-| Prawy Ctrl + Shift + kółko | szerokość (w linijce — siła przyciemnienia) |
 | Lewy klik na ikonie | włącz / wyłącz |
 
-Inne kombinacje z prawym Ctrl (np. Ctrl+C) działają normalnie. Zmiany zrobione
-kółkiem zapisują się w aktywnym profilu.
+M, B, P, kółko i przeciąganie działają tylko wtedy, gdy przyciemnienie jest włączone —
+inaczej Ctrl+B/M/P i Ctrl+klik działają w programach normalnie. Inne kombinacje
+z prawym Ctrl (np. Ctrl+C) zawsze działają normalnie. Zmiany rozmiaru zapisują się
+w aktywnym profilu.
 
 ## Tryby
 
@@ -48,7 +74,8 @@ kółkiem zapisują się w aktywnym profilu.
 
 ## Ustawienia i profile
 
-Plik: `%APPDATA%\Dimmer\config.json` (menu ikony → *Edytuj ustawienia*).
+Najwygodniej przez okno ustawień. Wszystko trafia do pliku
+`%APPDATA%\Dimmer\config.json` (w oknie ustawień: przycisk *Otwórz config.json*), który można też edytować ręcznie.
 Zmiany są wczytywane od razu po zapisaniu pliku. Jeśli w pliku jest błąd,
 Dimmer pokaże powiadomienie i zostanie przy poprzednich ustawieniach.
 
@@ -96,7 +123,7 @@ Dziennik błędów: `%APPDATA%\Dimmer\dimmer.log`.
 
 1. ✅ Rdzeń: nakładka GPU, prostokąt / linijka / aktywne okno, wygląd, płynny ruch,
    blokada osi, przypinanie, klawisz dimmera, profile w JSON, zasobnik, wiele monitorów.
-2. Okno ustawień z podglądem na żywo (suwaki, edycja profili i skrótów).
+2. ✅ Okno ustawień z podglądem na żywo, rozciąganie fragmentu myszą.
 3. Automatyczne podświetlanie akapitu / linii / zdania / elementu pod myszką
    (UI Automation + OCR Windows), przesuwanie linia po linii strzałkami.
 4. Wiele przypiętych okienek, timer Pomodoro, rozmycie tła.
@@ -114,4 +141,5 @@ src/Dimmer/
   Rendering/              okna nakładki i wątek renderujący (Direct3D 11 + DirectComposition)
   Input/                  haki klawiatury i myszy, klawisz dimmera
   UI/                     podpowiedzi na ekranie, ikona
+  UI/Settings/            okno ustawień (WPF, motyw Fluent z Windows 11)
 ```

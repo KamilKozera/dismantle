@@ -1,3 +1,4 @@
+using System.IO;
 namespace Dimmer.Util;
 
 /// <summary>Prosty dziennik błędów w %APPDATA%\Dimmer\dimmer.log (przycinany, żeby nie rósł bez końca).</summary>

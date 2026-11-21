@@ -6,6 +6,9 @@
     <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- WPF tylko dla okna ustawień (motyw Fluent z Windows 11). -->
+    <UseWPF>true</UseWPF>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -17,6 +20,13 @@
     <Product>Dimmer</Product>
     <Description>Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej się skupić.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms i WPF mają klasy o tych samych nazwach (Button, Application...),
+         więc przestrzenie nazw dodajemy jawnie w plikach, a nie globalnie. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Rendering\Overlay.hlsl" LogicalName="Dimmer.Overlay.hlsl" />

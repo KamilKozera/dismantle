@@ -1,3 +1,4 @@
+using System.Windows.Forms;
 using Dimmer.Core;
 using Dimmer.Native;
 
