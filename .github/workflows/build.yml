@@ -1,5 +1,5 @@
-# Builds Dismantle on every push and pull request, checks the translation files,
-# and keeps the published program as an artifact for testing.
+# Builds Dismantle on every push and pull request, checks the translation files, runs the
+# built-in self-test (`dismantle selftest`) and keeps the published program as an artifact for testing.
 
 name: Build
 
@@ -44,8 +44,30 @@ jobs:
           if ($failed) { exit 1 }
           Write-Host 'All translation files match en.json.'
 
+      # Project rule: only a plain hyphen "-" in texts, no long dashes (U+2013, U+2014).
+      - name: No long dashes
+        shell: pwsh
+        run: |
+          $files = git ls-files | Where-Object { $_ -match '\.(md|json|cs|xaml|iss|ps1|yml|html|txt)$' -or $_ -eq 'LICENSE' }
+          $hits = Select-String -Path $files -Pattern '[\u2013\u2014]' -Encoding utf8
+          if ($hits) {
+            $hits | ForEach-Object { Write-Host "::error file=$($_.Path),line=$($_.LineNumber)::Long dash: use a plain hyphen (-)" }
+            exit 1
+          }
+          Write-Host 'No long dashes.'
+
       - name: Build
         run: dotnet publish src/Dismantle -c Release -o publish --nologo
+
+      # Built-in consistency tests (translations, settings, sentence splitting, error catalog,
+      # CLI definitions, file:line in stack traces). Needs no screen. Exit code 0 = all passed.
+      - name: Self-test
+        shell: pwsh
+        env:
+          DISMANTLE_CONFIG_DIR: ${{ runner.temp }}/dismantle-selftest
+        run: |
+          ./publish/Dismantle.com selftest
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::dismantle selftest failed (exit code $LASTEXITCODE)"; exit 1 }
 
       - name: Keep the build
         uses: actions/upload-artifact@v4

@@ -9,9 +9,10 @@ Open an issue with:
 - your Windows version and display scaling (for example *Windows 11 23H2, 150%*),
 - the mode and profile you were using,
 - what you expected and what happened instead,
-- if it's about the text mode: a screenshot of the text (without anything private) or the report from
-  `Dismantle.exe --ocr-debug X Y FOLDER`,
-- the end of `%APPDATA%\Dismantle\dismantle.log`, if it exists.
+- if it's about the text mode: a screenshot of the text (without anything private) or the output of
+  `dismantle ocr file IMAGE --out FOLDER`,
+- the output of `dismantle doctor`, and `dismantle logs tail --level warn` (or `dismantle crashes show latest`
+  after a crash).
 
 ## Translations
 
@@ -41,7 +42,7 @@ Tips for good UI text:
   ```powershell
   dotnet build src/Dismantle -c Debug
   $env:DISMANTLE_CONFIG_DIR = "$env:TEMP\dismantle-test"
-  src\Dismantle\bin\Debug\net10.0-windows10.0.22621.0\Dismantle.exe --ui-snapshot "$env:TEMP\dismantle-ui" pt light
+  src\Dismantle\bin\Debug\net10.0-windows10.0.22621.0\Dismantle.com ui snapshot "$env:TEMP\dismantle-ui" --lang pt --theme light
   ```
 
   This renders every page of the settings window, the tour and the tray menu to PNG files in that folder,
@@ -52,10 +53,15 @@ Tips for good UI text:
 - .NET 10, C#, WinForms for the tray and hooks, WPF for the settings window and the tour, Direct3D 11 for the overlay.
 - Build with `dotnet build src/Dismantle`. Use `DISMANTLE_CONFIG_DIR` to test with a separate settings folder, so your
   own settings and the running copy stay untouched.
+- After a change run `dismantle selftest` (translations, settings, sentence splitting, CLI, error catalog) and
+  `dismantle doctor`. [AGENTS.md](AGENTS.md) describes the CLI, logs, error codes and the developer mode.
 - Text-mode changes can be checked on images instead of the live screen:
-  `Dismantle.exe --ocr-file IMAGE-OR-FOLDER OUTPUT-FOLDER [LANG]` writes the recognized paragraphs and sentences, plus
-  preview images of the dimming. [`tests/test-page`](tests/test-page) has a page with many tricky cases.
+  `dismantle ocr file IMAGE-OR-FOLDER --out OUTPUT-FOLDER [--lang LANG]` writes the recognized paragraphs and
+  sentences, plus preview images of the dimming. [`tests/test-page`](tests/test-page) has a page with many tricky cases.
 - Keep the app light: nothing should run in the background while dimming is off.
 - Code comments are mostly in Polish (the project started that way); English comments are welcome in new code.
 
-By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE).
+Dismantle is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE), and its author also
+sells commercial licenses. By sending a contribution (code, translations, images or text), you confirm that you
+have the right to do so and you grant the author a perpetual, worldwide, royalty-free license to use, change and
+relicense it under any terms, including the PolyForm Noncommercial License and commercial licenses.

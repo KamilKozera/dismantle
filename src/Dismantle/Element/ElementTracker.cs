@@ -5,6 +5,7 @@ using Dismantle.Core;
 using Dismantle.Localization;
 using Dismantle.Native;
 using Dismantle.Util;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Element;
 
@@ -42,8 +43,8 @@ internal sealed class ElementSelection
 /// <summary>
 /// Wątek w tle: pyta UI Automation (to samo, z czego korzystają czytniki ekranu), jaki element
 /// jest pod kursorem, i buduje łańcuch od najgłębszego elementu (np. słowo w akapicie) do okna.
-/// Domyślnie podświetla pierwszy "sensowny" element — wystarczająco duży, ale mniejszy niż całe okno.
-/// Kółko myszy przesuwa po łańcuchu (większy / mniejszy element), strzałki — do sąsiedniego elementu.
+/// Domyślnie podświetla pierwszy "sensowny" element - wystarczająco duży, ale mniejszy niż całe okno.
+/// Kółko myszy przesuwa po łańcuchu (większy / mniejszy element), strzałki - do sąsiedniego elementu.
 /// </summary>
 internal sealed class ElementTracker : IDisposable
 {
@@ -57,7 +58,6 @@ internal sealed class ElementTracker : IDisposable
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
     private readonly object _lock = new();
-    private readonly bool _debug = Environment.GetEnvironmentVariable("DISMANTLE_DEBUG_TEXT") == "1";
     private volatile bool _stop;
     private volatile ElementSelection? _current;
 
@@ -86,6 +86,33 @@ internal sealed class ElementTracker : IDisposable
     }
 
     public ElementSelection? Current => _current;
+
+    /// <summary>Stan do diagnostyki: zaznaczony element, długość łańcucha przodków, przesunięcie poziomu kółkiem.</summary>
+    public object Stats
+    {
+        get
+        {
+            var c = _current;
+            lock (_lock)
+            {
+                return new
+                {
+                    running = _thread.IsAlive,
+                    chainLength = _chain.Count,
+                    defaultLevel = _defaultLevel,
+                    levelOffset = _levelOffset,
+                    selection = c is null ? null : new
+                    {
+                        kind = c.Kind,
+                        name = c.Name,
+                        level = c.Level,
+                        levels = c.LevelCount,
+                        rect = $"{c.Rect.Left:0},{c.Rect.Top:0},{c.Rect.Right:0},{c.Rect.Bottom:0}",
+                    },
+                };
+            }
+        }
+    }
 
     public void Wake() => _wake.Set();
 
@@ -143,9 +170,16 @@ internal sealed class ElementTracker : IDisposable
             {
                 Tick(req);
             }
+            catch (Exception ex) when (IsTransient(ex))
+            {
+                // Element zniknął, okno się zamknęło, aplikacja nie odpowiada - normalne w UI Automation.
+                Diag.Expected(ex, LogCat.Uia, "UI Automation query failed; retrying");
+                _lastX = _lastY = int.MinValue;
+                Thread.Sleep(200);
+            }
             catch (Exception ex)
             {
-                if (_debug) Log.Write($"UIA: {ex.GetType().Name}: {ex.Message}");
+                Diag.Unexpected(ex, LogCat.Uia, "finding the element under the mouse", canThrow: false, code: ErrorCodes.UiaFailed);
                 _lastX = _lastY = int.MinValue;
                 Thread.Sleep(200);
             }
@@ -184,7 +218,7 @@ internal sealed class ElementTracker : IDisposable
         if (!moved && !refresh && Math.Abs(pad - _pad) < 0.5) return;
 
         // Kursor stoi: zwykle wystarczy odświeżyć prostokąty (tanie, np. po przewinięciu strony).
-        // Pełne pytanie "co jest pod kursorem" (droższe, angażuje też program pod spodem) — rzadziej.
+        // Pełne pytanie "co jest pod kursorem" (droższe, angażuje też program pod spodem) - rzadziej.
         if (!moved && _chain.Count > 0 && Stopwatch.GetElapsedTime(_lastFullQuery).TotalMilliseconds < FullQueryIdleMs)
         {
             _lastRefresh = 0;
@@ -200,14 +234,14 @@ internal sealed class ElementTracker : IDisposable
         var deepest = AutomationElement.FromPoint(new System.Windows.Point(mouse.X, mouse.Y));
         if (deepest is null || deepest.Current.ProcessId == Environment.ProcessId)
         {
-            // Pod kursorem nasze okno (np. podpowiedź) — zostaw poprzedni wynik.
+            // Pod kursorem nasze okno (np. podpowiedź) - zostaw poprzedni wynik.
             return;
         }
 
         var chain = BuildChain(deepest);
         lock (_lock)
         {
-            // Jeśli kółkiem wybrano większy element (np. całą tabelę), a kursor nadal jest w nim —
+            // Jeśli kółkiem wybrano większy element (np. całą tabelę), a kursor nadal jest w nim -
             // zostań przy nim. Gdy kursor wyjedzie poza niego, wróć do domyślnego poziomu.
             RectD? selected = _chain.Count > 0 && _levelOffset != 0
                 ? _chain[Math.Clamp(_defaultLevel + _levelOffset, 0, _chain.Count - 1)].Rect
@@ -256,7 +290,7 @@ internal sealed class ElementTracker : IDisposable
             from = _chain[Math.Clamp(_defaultLevel + _levelOffset, 0, _chain.Count - 1)];
         }
 
-        // Sąsiad na tym samym poziomie; gdy go nie ma (np. pierwszy obrazek w grupie) — sąsiad rodzica, do 3 poziomów w górę.
+        // Sąsiad na tym samym poziomie; gdy go nie ma (np. pierwszy obrazek w grupie) - sąsiad rodzica, do 3 poziomów w górę.
         var walker = TreeWalker.ControlViewWalker;
         var root = AutomationElement.RootElement;
         AutomationElement? sibling = null;
@@ -319,8 +353,8 @@ internal sealed class ElementTracker : IDisposable
         if (sel is null && old is null) return;
         if (sel is not null && old is not null && sel.Rect.CloseTo(old.Rect, 1) && sel.Level == old.Level) return;
         _current = sel;
-        if (_debug && sel is not null)
-            Log.Write($"ELEMENT {sel.Level}/{sel.LevelCount} {sel.Kind} [{sel.Rect.Left:0},{sel.Rect.Top:0},{sel.Rect.Right:0},{sel.Rect.Bottom:0}] \"{sel.Name}\"");
+        if (sel is not null && Log.IsEnabled(LogLevel.Trace, LogCat.Uia))
+            Log.Trace(LogCat.Uia, "Element selected", new { level = sel.Level, levels = sel.LevelCount, kind = sel.Kind, name = sel.Name, rect = $"{sel.Rect.Left:0},{sel.Rect.Top:0},{sel.Rect.Right:0},{sel.Rect.Bottom:0}" });
         _updated();
     }
 
@@ -341,13 +375,17 @@ internal sealed class ElementTracker : IDisposable
             {
                 var info = new ElementInfo { Element = el, Rect = r, Kind = KindName(el), Name = SafeName(el) };
                 if (chain.Count > 0 && chain[^1].Rect.CloseTo(r, 1.5))
-                    chain[^1] = info; // ten sam prostokąt — zostaw bardziej zewnętrzny (zwykle ma lepszy typ)
+                    chain[^1] = info; // ten sam prostokąt - zostaw bardziej zewnętrzny (zwykle ma lepszy typ)
                 else
                     chain.Add(info);
             }
             AutomationElement? parent;
             try { parent = walker.GetParent(el); }
-            catch { break; }
+            catch (Exception ex) when (IsTransient(ex))
+            {
+                Diag.Expected(ex, LogCat.Uia, "parent element not available");
+                break;
+            }
             if (parent is null || parent == root) break;
             el = parent;
         }
@@ -393,8 +431,9 @@ internal sealed class ElementTracker : IDisposable
             if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width <= 0 || r.Height <= 0) return null;
             return new RectD(r.Left, r.Top, r.Right, r.Bottom);
         }
-        catch
+        catch (Exception ex) when (IsTransient(ex))
         {
+            Diag.Expected(ex, LogCat.Uia, "bounding rectangle not available");
             return null;
         }
     }
@@ -402,13 +441,21 @@ internal sealed class ElementTracker : IDisposable
     private static bool SafeKindIsWindow(AutomationElement el)
     {
         try { return el.Current.ControlType == ControlType.Window; }
-        catch { return true; }
+        catch (Exception ex) when (IsTransient(ex))
+        {
+            Diag.Expected(ex, LogCat.Uia, "control type not available");
+            return true;
+        }
     }
 
     private static string SafeName(AutomationElement el)
     {
         try { return el.Current.Name ?? string.Empty; }
-        catch { return string.Empty; }
+        catch (Exception ex) when (IsTransient(ex))
+        {
+            Diag.Expected(ex, LogCat.Uia, "element name not available");
+            return string.Empty;
+        }
     }
 
     /// <summary>Rodzaj elementu → klucz tłumaczenia (element.kind.*).</summary>
@@ -461,15 +508,24 @@ internal sealed class ElementTracker : IDisposable
         {
             var type = el.Current.ControlType;
             if (type is not null && Kinds.TryGetValue(type.Id, out var key)) return Loc.T("element.kind." + key);
-            // Nieznany rodzaj — nazwa, którą podaje sam Windows (w języku systemu).
+            // Nieznany rodzaj - nazwa, którą podaje sam Windows (w języku systemu).
             var local = el.Current.LocalizedControlType;
             return string.IsNullOrWhiteSpace(local) ? Loc.T("element.kind.element") : local;
         }
-        catch
+        catch (Exception ex) when (IsTransient(ex))
         {
+            Diag.Expected(ex, LogCat.Uia, "control type not available");
             return Loc.T("element.kind.element");
         }
     }
+
+    /// <summary>
+    /// Wyjątki, które w UI Automation są codziennością: element zniknął, aplikacja nie odpowiada,
+    /// połączenie z procesem zerwane. Inne (np. NullReferenceException) to błąd w naszym kodzie.
+    /// </summary>
+    internal static bool IsTransient(Exception ex) =>
+        ex is ElementNotAvailableException or ElementNotEnabledException or System.Runtime.InteropServices.COMException
+            or TimeoutException or InvalidOperationException or UnauthorizedAccessException or ArgumentException;
 
     public void Dispose()
     {

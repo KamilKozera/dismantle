@@ -3,6 +3,7 @@ using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Native;
 using Dismantle.Util;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Text;
 
@@ -16,7 +17,7 @@ internal readonly record struct TextRequest(
 /// linię / zdanie / akapit pod kursorem. Wynik (Current) czyta wątek renderujący.
 /// <list type="bullet">
 /// <item>OCR uruchamia się tylko, gdy trzeba: kursor wyjechał poza zrzucony obszar albo treść się zmieniła (np. przewijanie).</item>
-/// <item>Ruch myszy w obrębie zrzutu nie wymaga nowego OCR — tylko ponownego wyboru fragmentu.</item>
+/// <item>Ruch myszy w obrębie zrzutu nie wymaga nowego OCR - tylko ponownego wyboru fragmentu.</item>
 /// </list>
 /// </summary>
 internal sealed class TextTracker : IDisposable
@@ -25,8 +26,8 @@ internal sealed class TextTracker : IDisposable
     // Sprawdzanie, czy treść się zmieniła (przewijanie): często, gdy coś się dzieje, rzadziej, gdy ekran stoi.
     private const int ContentCheckMs = 350;
     private const int ContentCheckIdleMs = 1200;
-    // Cała szerokość monitora (do 3000 px), żeby wiersze nie były ucięte z boku — ucięty wiersz psuje
-    // wykrywanie końców zdań. Wysokość ograniczona, żeby OCR był szybki (~0,1–0,15 s).
+    // Cała szerokość monitora (do 3000 px), żeby wiersze nie były ucięte z boku - ucięty wiersz psuje
+    // wykrywanie końców zdań. Wysokość ograniczona, żeby OCR był szybki (~0,1-0,15 s).
     private const int RegionWidth = 3000;
     private const int RegionHeight = 1100;
     // Bardzo mały tekst (linie niższe niż ~11 px) OCR czyta dobrze dopiero w powiększeniu 2×.
@@ -40,7 +41,12 @@ internal sealed class TextTracker : IDisposable
     private string? _ocrKey;
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
-    private readonly bool _debug = Environment.GetEnvironmentVariable("DISMANTLE_DEBUG_TEXT") == "1";
+    // Liczniki do `dismantle text` / `dismantle state`
+    private long _ocrPasses;
+    private long _zoomPasses;
+    private double _lastOcrMs;
+    private int _lastScale = 1;
+    private string? _lastError;
     private volatile bool _stop;
     private volatile TextSelection? _current;
     private int _pendingNav;
@@ -71,9 +77,41 @@ internal sealed class TextTracker : IDisposable
     /// <summary>Aktualnie zaznaczony fragment (albo null, gdy pod kursorem nie ma tekstu).</summary>
     public TextSelection? Current => _current;
 
+    /// <summary>Stan do diagnostyki: język OCR, ostatni zrzut, liczba przebiegów, czasy, zaznaczenie.</summary>
+    public object Stats
+    {
+        get
+        {
+            var snap = _snapshot;
+            var sel = _current;
+            return new
+            {
+                running = _thread.IsAlive,
+                engineLoaded = _ocr is not null,
+                ocrLanguage = _ocr?.LanguageTag,
+                ocrAvailable = _ocr?.Available,
+                ocrPasses = Interlocked.Read(ref _ocrPasses),
+                zoomPasses = Interlocked.Read(ref _zoomPasses),
+                lastOcrMs = Math.Round(_lastOcrMs, 1),
+                lastScale = _lastScale,
+                lastError = _lastError,
+                region = snap is null ? null : $"{snap.Region.Left:0},{snap.Region.Top:0},{snap.Region.Right:0},{snap.Region.Bottom:0}",
+                lines = snap?.Lines.Count,
+                paragraphs = snap?.Paragraphs.Count,
+                selection = sel is null ? null : new
+                {
+                    unit = sel.Unit,
+                    text = sel.Text,
+                    rects = sel.Rects.Select(r => $"{r.Left:0},{r.Top:0},{r.Right:0},{r.Bottom:0}").ToArray(),
+                    lineHeight = Math.Round(sel.LineHeight, 1),
+                },
+            };
+        }
+    }
+
     public void Wake() => _wake.Set();
 
-    /// <summary>Przejdź do następnego (+1) / poprzedniego (-1) fragmentu — klawiszami, bez ruszania myszą.</summary>
+    /// <summary>Przejdź do następnego (+1) / poprzedniego (-1) fragmentu - klawiszami, bez ruszania myszą.</summary>
     public void Navigate(int dir)
     {
         Interlocked.Exchange(ref _pendingNav, Math.Sign(dir));
@@ -96,6 +134,7 @@ internal sealed class TextTracker : IDisposable
                 // Po 2 min bez trybu tekstu oddaj pamięć silnika OCR (z modelem języka).
                 if (!_wake.WaitOne(_ocr is null ? Timeout.Infinite : 120_000))
                 {
+                    Log.Debug(LogCat.Ocr, "OCR engine released after 2 minutes outside text mode");
                     _ocr = null;
                     _ocrKey = null;
                     _snapshot = null;
@@ -110,7 +149,8 @@ internal sealed class TextTracker : IDisposable
             }
             catch (Exception ex)
             {
-                Log.Write($"OCR: {ex.Message}");
+                _lastError = $"{ex.GetType().Name}: {ex.Message}";
+                Diag.Unexpected(ex, LogCat.Ocr, "running a text recognition pass", canThrow: false, code: ErrorCodes.OcrFailed);
                 _snapshot = null;
                 Thread.Sleep(500);
             }
@@ -129,7 +169,14 @@ internal sealed class TextTracker : IDisposable
             _ocr = new OcrService(req.OcrLanguage, req.UiLanguage);
             _ocrKey = key;
             _snapshot = null;
-            if (!_ocr.Available) OcrUnavailable?.Invoke();
+            if (_ocr.Available)
+                Log.Info(LogCat.Ocr, "OCR engine created", new { language = _ocr.LanguageTag, requested = req.OcrLanguage, uiLanguage = req.UiLanguage });
+            else
+            {
+                Log.Warn(LogCat.Ocr, "No OCR language is installed in Windows; text mode falls back to a plain rectangle",
+                    new { installed = OcrService.AvailableLanguages(), requested = req.OcrLanguage }, code: ErrorCodes.OcrUnavailable.Id);
+                OcrUnavailable?.Invoke();
+            }
         }
         if (!_ocr.Available) return;
 
@@ -185,7 +232,7 @@ internal sealed class TextTracker : IDisposable
                 var next = TextLayout.Step(_snapshot, from, nav, pad);
                 if (next is null)
                 {
-                    // Poza zrzutem — zrób nowy zrzut przesunięty w tę stronę i spróbuj jeszcze raz.
+                    // Poza zrzutem - zrób nowy zrzut przesunięty w tę stronę i spróbuj jeszcze raz.
                     double probeY = nav > 0 ? from.Bounds.Bottom + RegionHeight * 0.35 : from.Bounds.Top - RegionHeight * 0.35;
                     var probeMonitor = Monitors.FromPoint(req.Monitors, from.Bounds.CenterX, probeY);
                     Recognize(CaptureAround(from.Bounds.CenterX, probeY, probeMonitor), from.Bounds.CenterX, probeY);
@@ -207,7 +254,7 @@ internal sealed class TextTracker : IDisposable
         }
 
         // 3. Fragment pod kursorem (albo pod "wirtualnym kursorem").
-        //    Histereza: dopóki kursor jest w obecnym fragmencie (z marginesem), nie przeskakuj na sąsiedni —
+        //    Histereza: dopóki kursor jest w obecnym fragmencie (z marginesem), nie przeskakuj na sąsiedni -
         //    inaczej drobne drganie myszy na granicy dwóch zdań powodowałoby miganie.
         var current = _current;
         if (!unitChanged && current is not null && current.Unit == req.Unit &&
@@ -235,10 +282,10 @@ internal sealed class TextTracker : IDisposable
         if (sel is null && old is null) return;
         if (sel is not null && sel.SameAs(old)) return;
         _current = sel;
-        if (_debug)
+        if (Log.IsEnabled(LogLevel.Trace, LogCat.Text))
         {
             var rects = sel is null ? "-" : string.Join(" ", sel.Rects.Select(r => $"[{r.Left:0},{r.Top:0},{r.Right:0},{r.Bottom:0}]"));
-            Log.Write($"TEXT {sel?.Unit} {rects} \"{Shorten(sel?.Text)}\"");
+            Log.Trace(LogCat.Text, "Selection changed", new { unit = sel?.Unit, rects, text = Shorten(sel?.Text) });
         }
         _updated();
     }
@@ -248,7 +295,7 @@ internal sealed class TextTracker : IDisposable
     /// <summary>
     /// Czy treść zmieniła się na tyle, żeby ponowić OCR: zmienił się spory kawałek zrzutu (przewijanie,
     /// nowa strona) albo coś obok podświetlonego tekstu. Drobne animacje gdzie indziej (kręciołek,
-    /// zegar, migający kursor) nie uruchamiają OCR — oszczędza to procesor.
+    /// zegar, migający kursor) nie uruchamiają OCR - oszczędza to procesor.
     /// </summary>
     private static bool ContentChanged(CapturedImage check, TextSnapshot snapshot, TextSelection? selection)
     {
@@ -280,11 +327,17 @@ internal sealed class TextTracker : IDisposable
         _snapshot = TextLayout.Build(region, lines, img.TileFingerprints(), img);
         _snapshotVersion++;
         _lastContentCheck = Stopwatch.GetTimestamp();
-        if (_debug) Log.Write($"OCR {img.Width}x{img.Height} @({img.Left},{img.Top}) x{scale}: {lines.Count} lines, {_snapshot.Paragraphs.Count} paragraphs, {sw.ElapsedMilliseconds} ms");
+        _lastOcrMs = sw.Elapsed.TotalMilliseconds;
+        _lastScale = scale;
+        _lastError = null;
+        Interlocked.Increment(ref _ocrPasses);
+        if (scale > 1) Interlocked.Increment(ref _zoomPasses);
+        if (Log.IsEnabled(LogLevel.Debug, LogCat.Ocr))
+            Log.Debug(LogCat.Ocr, "OCR pass", new { region = $"{img.Left},{img.Top} {img.Width}x{img.Height}", scale, lines = lines.Count, paragraphs = _snapshot.Paragraphs.Count, ms = Math.Round(_lastOcrMs, 1) });
     }
 
     /// <summary>
-    /// OCR zrzutu; gdy tekst w pobliżu (x, y) jest bardzo mały, drugi raz — w 2× powiększonym wycinku wokół
+    /// OCR zrzutu; gdy tekst w pobliżu (x, y) jest bardzo mały, drugi raz - w 2× powiększonym wycinku wokół
     /// tego punktu (wtedy <paramref name="image"/> wskazuje na wycinek). Używa tego też diagnostyka.
     /// </summary>
     internal static List<OcrLineInfo> RecognizeAdaptive(OcrService ocr, ref CapturedImage image, double x, double y, out int scale)
@@ -302,7 +355,7 @@ internal sealed class TextTracker : IDisposable
         return fine;
     }
 
-    /// <summary>Typowa (środkowa) wysokość linii blisko danego miejsca — miara wielkości czcionki.</summary>
+    /// <summary>Typowa (środkowa) wysokość linii blisko danego miejsca - miara wielkości czcionki.</summary>
     private static double? TypicalHeightNear(List<OcrLineInfo> lines, double y)
     {
         var heights = lines.Where(l => Math.Abs(l.Rect.CenterY - y) < 300).Select(l => l.Height).OrderBy(v => v).ToList();
@@ -334,7 +387,7 @@ internal sealed class TextTracker : IDisposable
 
     /// <summary>
     /// Czy punkt leży w zrzuconym obszarze, z zapasem od krawędzi (żeby akapit nie był ucięty).
-    /// Przy krawędzi monitora zapas nie jest potrzebny — dalej i tak nic nie ma.
+    /// Przy krawędzi monitora zapas nie jest potrzebny - dalej i tak nic nie ma.
     /// </summary>
     private static bool Inside(RectD r, RectD monitor, double x, double y, double margin)
     {

@@ -12,28 +12,32 @@ using Dismantle.UI.Tour;
 namespace Dismantle.UI;
 
 /// <summary>
-/// Diagnostyka: <c>Dismantle.exe --ui-snapshot &lt;folder&gt; [język] [light|dark]</c>
+/// Diagnostyka: <c>dismantle ui snapshot &lt;folder&gt; [--lang kod] [--theme light|dark]</c>
 /// renderuje okno ustawień (każdą stronę, każdy tryb, wąską wersję), samouczek i menu w zasobniku
-/// do plików PNG — bez pokazywania czegokolwiek na ekranie (okna stoją poza ekranem, bez fokusu).
+/// do plików PNG - bez pokazywania czegokolwiek na ekranie (okna stoją poza ekranem, bez fokusu).
 /// Używaj z DISMANTLE_CONFIG_DIR, żeby nie ruszać prawdziwych ustawień.
 /// </summary>
 internal static class UiSnapshot
 {
-    public static void Run(string[] args)
+    private static readonly List<string> s_files = new();
+
+    /// <summary>Wyrenderuj okna i menu do PNG w <paramref name="outDir"/>; zwraca listę plików.</summary>
+    public static object Render(string outDir, string lang, bool dark)
     {
-        var outDir = Path.GetFullPath(args[1]);
+        outDir = Path.GetFullPath(outDir);
         Directory.CreateDirectory(outDir);
-        string lang = args.Length > 2 ? args[2] : "en";
-        bool dark = args.Length > 3 && args[3].Equals("dark", StringComparison.OrdinalIgnoreCase);
+        s_files.Clear();
 
         Loc.Instance.SetLanguage(lang);
         WpfHost.Ensure();
 #pragma warning disable WPF0001
         Application.Current.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
+        Brand.Apply(Application.Current);
 #pragma warning restore WPF0001
 
-        var store = new ConfigStore(new SynchronizationContext());
-        store.Load();
+        // Tylko odczyt: zrzuty klikają po profilach, ale nie mogą zmienić prawdziwych ustawień.
+        var store = new ConfigStore(new SynchronizationContext()) { ReadOnly = true };
+        store.LoadQuiet(createIfMissing: false);
         store.Config.Language = lang;
         Loc.Instance.SetLanguage(lang);
         var controller = new FocusController(store.Config);
@@ -60,8 +64,7 @@ internal static class UiSnapshot
         }
 
         // Wąskie okno (np. kafelek w menedżerze okien)
-        settings.Width = 620;
-        settings.Height = 760;
+        ClientSize(settings, 620, 760);
         foreach (var page in new[] { "home", "profiles", "general" })
         {
             settings.ShowPage(page);
@@ -85,7 +88,7 @@ internal static class UiSnapshot
         SaveOsd(new Feedback(Profile.UnitName(TextUnit.Sentence), Loc.T("osd.unit.hint"), FocusMode.Text), Path.Combine(outDir, $"osd-unit-{suffix}.png"));
         SaveOsd(new Feedback(Loc.T("osd.dim", 75.0), store.Config.Profiles[0].Name, Glyph: Glyphs.Brightness), Path.Combine(outDir, $"osd-dim-{suffix}.png"));
 
-        Console.WriteLine($"Saved to {outDir}");
+        return new { folder = outDir, language = lang, theme = dark ? "dark" : "light", files = s_files.ToList() };
     }
 
     private static void Offscreen(Window w, double width, double height)
@@ -93,15 +96,29 @@ internal static class UiSnapshot
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         w.Left = -30000;
         w.Top = -30000;
-        w.Width = width;
-        w.Height = height;
         w.ShowActivated = false;
         w.ShowInTaskbar = false;
         w.Show();
+        ClientSize(w, width, height);
+    }
+
+    /// <summary>
+    /// Stały rozmiar zawartości okna. Sam rozmiar okna nie wystarcza: menedżer okien (np. GlazeWM) potrafi
+    /// rozciągnąć nawet okno poza ekranem, a zrzut ma wyglądać jak okno w domyślnym rozmiarze.
+    /// </summary>
+    private static void ClientSize(Window w, double width, double height)
+    {
+        w.Width = width;
+        w.Height = height;
+        if (w.Content is FrameworkElement content)
+        {
+            content.Width = width - 16;
+            content.Height = height - 39;
+        }
         Pump();
     }
 
-    /// <summary>Przetwórz kolejkę WPF (układ, wiązania, zdarzenia Loaded) — jak DoEvents.</summary>
+    /// <summary>Przetwórz kolejkę WPF (układ, wiązania, zdarzenia Loaded) - jak DoEvents.</summary>
     private static void Pump()
     {
         for (int i = 0; i < 3; i++)
@@ -142,7 +159,7 @@ internal static class UiSnapshot
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path);
         encoder.Save(file);
-        Console.WriteLine(path);
+        s_files.Add(path);
     }
 
     private static void SaveOsd(Feedback f, string path)
@@ -153,7 +170,7 @@ internal static class UiSnapshot
         using var bmp = new System.Drawing.Bitmap(osd.Width, osd.Height);
         osd.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, osd.Width, osd.Height));
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-        Console.WriteLine(path);
+        s_files.Add(path);
     }
 
     private static void SaveTrayMenu(ConfigStore store, FocusController controller, string path)
@@ -172,6 +189,6 @@ internal static class UiSnapshot
         using var bmp = new System.Drawing.Bitmap(size.Width, size.Height);
         menu.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, size.Width, size.Height));
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-        Console.WriteLine(path);
+        s_files.Add(path);
     }
 }

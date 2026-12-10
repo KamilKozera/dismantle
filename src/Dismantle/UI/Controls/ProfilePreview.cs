@@ -8,7 +8,7 @@ namespace Dismantle.UI.Controls;
 
 /// <summary>
 /// Podgląd profilu: mały „ekran” z przykładową stroną tekstu i drugim oknem, przyciemniony dokładnie tak
-/// jak prawdziwa nakładka — ta sama matematyka co w shaderze (zaokrąglone prostokąty, miękka krawędź,
+/// jak prawdziwa nakładka - ta sama matematyka co w shaderze (zaokrąglone prostokąty, miękka krawędź,
 /// obwódka, poświata), liczona na procesorze tylko wtedy, gdy coś się zmienia.
 /// Najedź myszą, a jasny fragment pójdzie za kursorem; <see cref="AutoPlay"/> „czyta” stronę sam.
 /// </summary>
@@ -110,7 +110,7 @@ public sealed class ProfilePreview : FrameworkElement
     private FocusMode Mode => _modeOverride ?? _profile?.Mode ?? FocusMode.Spotlight;
     private TextUnit Unit => _unitOverride ?? _profile?.TextUnit ?? TextUnit.Paragraph;
 
-    /// <summary>Ustawienia profilu się zmieniły — przelicz i narysuj od nowa.</summary>
+    /// <summary>Ustawienia profilu się zmieniły - przelicz i narysuj od nowa.</summary>
     public void Refresh()
     {
         _dirty = true;
@@ -460,7 +460,9 @@ public sealed class ProfilePreview : FrameworkElement
     private Point AutoPath(double t)
     {
         if (_paragraphs.Count == 0) return _cursor;
-        var lines = _paragraphs.Take(2).SelectMany(pa => pa.Lines).ToList();
+        // Prostokąt jest wysoki: przy drugim (niższym) akapicie wychodziłby poza podgląd, więc czyta tylko pierwszy.
+        int count = (ModeOverride ?? Profile?.Mode) == FocusMode.Spotlight ? 1 : 2;
+        var lines = _paragraphs.Take(count).SelectMany(pa => pa.Lines).ToList();
         const double perLine = 2.4;
         double total = perLine * lines.Count;
         t %= total;
@@ -498,7 +500,7 @@ public sealed class ProfilePreview : FrameworkElement
         DrawDesktop(dc);
         dc.Pop();
 
-        // 2. Przyciemnienie — piksel po pikselu, jak shader nakładki
+        // 2. Przyciemnienie - piksel po pikselu, jak shader nakładki
         if (_profile is not null)
         {
             var dpi = VisualTreeHelper.GetDpi(this);
@@ -608,7 +610,7 @@ public sealed class ProfilePreview : FrameworkElement
         dc.DrawRectangle(TitleBrush, null, title);
         dc.Pop();
         dc.DrawRoundedRectangle(ChromeBrush, null, new Rect(r.X + 16, r.Y + 13, Math.Min(titleWidth, r.Width * 0.45), 8), 4, 4);
-        // przyciski okna: — □ ×
+        // przyciski okna: - □ ×
         double x = r.Right - 22;
         dc.DrawLine(ChromePen, new Point(x - 6, r.Y + 11), new Point(x + 6, r.Y + 23));
         dc.DrawLine(ChromePen, new Point(x - 6, r.Y + 23), new Point(x + 6, r.Y + 11));
@@ -651,12 +653,20 @@ public sealed class ProfilePreview : FrameworkElement
         int constant = Premultiply(dim.R, dim.G, dim.B, opacity);
         var span = _pixels.AsSpan();
 
-        // Zasięg efektu od krawędzi okienka — dalej jest już tylko jednolite przyciemnienie.
+        // Zasięg efektu od krawędzi okienka - dalej jest już tylko jednolite przyciemnienie.
         double reach = feather + bw + (borderOpacity > 0 && glow > 0 ? glow * 2.4 : 0) + 2;
         var holes = _current.Select(r => new Rect(r.X * pxPerUnit, r.Y * pxPerUnit, r.Width * pxPerUnit, r.Height * pxPerUnit)).ToArray();
         double radius = radiusUnits * pxPerUnit;
-        if (Environment.GetEnvironmentVariable("DISMANTLE_PREVIEW_DEBUG") == "1")
-            Util.Log.Write($"Preview: {pw}x{ph}, k={pxPerUnit:0.###}, mode={Mode}, holes=[{string.Join("; ", holes.Select(h => $"{h.X:0},{h.Y:0},{h.Width:0}x{h.Height:0}"))}], target={_target.Count}, paragraphs={_paragraphs.Count}");
+        if (Diagnostics.Log.IsEnabled(Diagnostics.LogLevel.Trace, Diagnostics.LogCat.Ui))
+            Diagnostics.Log.Trace(Diagnostics.LogCat.Ui, "Profile preview rendered", new
+            {
+                pixels = $"{pw}x{ph}",
+                scale = Math.Round(pxPerUnit, 3),
+                mode = Mode,
+                holes = holes.Select(h => $"{h.X:0},{h.Y:0} {h.Width:0}x{h.Height:0}").ToArray(),
+                targets = _target.Count,
+                paragraphs = _paragraphs.Count,
+            });
 
         for (int y = 0; y < ph; y++)
         {

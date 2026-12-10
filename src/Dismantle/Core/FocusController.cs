@@ -26,7 +26,7 @@ public sealed class FrameState
 
 /// <summary>
 /// Stan Dismantle: włączony/wyłączony, aktywny profil, tryb, wygładzone jasne okienka.
-/// Metody wywołuje wątek UI (skróty, ustawienia), a Update — wątek renderujący; wszystko pod jedną blokadą.
+/// Metody wywołuje wątek UI (skróty, ustawienia), a Update - wątek renderujący; wszystko pod jedną blokadą.
 /// </summary>
 public sealed class FocusController
 {
@@ -90,6 +90,39 @@ public sealed class FocusController
     public bool Frozen { get { lock (_lock) return _frozen; } }
     public Profile Profile { get { lock (_lock) return _profile; } }
 
+    /// <summary>Migawka stanu do diagnostyki (`dismantle state`): tryb, profil, monitory, jasne okienka.</summary>
+    public object Stats
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return new
+                {
+                    enabled = _enabled,
+                    peekHeld = _invertHeld,
+                    visible = _enabled ^ _invertHeld,
+                    visibility = Math.Round(_visibility, 3),
+                    mode = _mode,
+                    profileMode = _profile.Mode,
+                    profile = _profile.Name,
+                    axisLock = _axisLock,
+                    pinned = _frozen,
+                    resizing = _resizing,
+                    holes = _current.Select(h => new { rect = $"{h.Rect.Left:0},{h.Rect.Top:0},{h.Rect.Right:0},{h.Rect.Bottom:0}", radius = Math.Round(h.CornerRadius, 1) }).ToArray(),
+                    brightWindows = _brightWindows.Count,
+                    monitors = _monitors.Select(m => new
+                    {
+                        bounds = $"{m.Bounds.Left:0},{m.Bounds.Top:0},{m.Bounds.Right:0},{m.Bounds.Bottom:0}",
+                        dpi = m.Dpi,
+                        scale = Math.Round(m.Scale, 2),
+                        primary = m.IsPrimary,
+                    }).ToArray(),
+                };
+            }
+        }
+    }
+
     /// <summary>Czy w obecnym trybie da się zmieniać rozmiar myszą.</summary>
     public bool CanResize { get { lock (_lock) return _mode is FocusMode.Spotlight or FocusMode.Ruler; } }
 
@@ -131,7 +164,7 @@ public sealed class FocusController
         }
     }
 
-    /// <summary>Wątek OCR znalazł nowy fragment — narysuj go.</summary>
+    /// <summary>Wątek OCR znalazł nowy fragment - narysuj go.</summary>
     public void NotifyTextChanged() => Changed?.Invoke();
 
     // ---------------- Zmiany stanu (z wątku UI) ----------------
@@ -312,6 +345,22 @@ public sealed class FocusController
         return a;
     }
 
+    public void SetAxisLock(AxisLock axis)
+    {
+        lock (_lock)
+        {
+            _axisLock = axis;
+            _hasAnchor = false; // zablokuj w bieżącym miejscu
+        }
+        Changed?.Invoke();
+    }
+
+    public void SetFrozen(bool frozen)
+    {
+        lock (_lock) _frozen = frozen;
+        Changed?.Invoke();
+    }
+
     public bool ToggleFrozen()
     {
         bool f;
@@ -349,7 +398,7 @@ public sealed class FocusController
             }
             else if (_mode == FocusMode.Text)
             {
-                // Kółko w górę — większy kawałek tekstu (linia → zdanie → akapit), w dół — mniejszy.
+                // Kółko w górę - większy kawałek tekstu (linia → zdanie → akapit), w dół - mniejszy.
                 _unitWheel += notches;
                 if (Math.Abs(_unitWheel) < 0.9) return null;
                 int step = Math.Sign(_unitWheel);
@@ -376,7 +425,7 @@ public sealed class FocusController
 
     /// <summary>
     /// Początek rozciągania: od teraz ruch myszy zmienia rozmiar fragmentu (który stoi w miejscu).
-    /// W prawo/w dół — większy, w lewo/w górę — mniejszy; gdy zaczniesz przy lewej/górnej krawędzi — odwrotnie.
+    /// W prawo/w dół - większy, w lewo/w górę - mniejszy; gdy zaczniesz przy lewej/górnej krawędzi - odwrotnie.
     /// </summary>
     public bool BeginResize()
     {
@@ -463,7 +512,7 @@ public sealed class FocusController
             if (_resizing)
             {
                 _target = [new Hole(ComputeResizeTarget(p, cursor), p.CornerRadius * _resizeScale)];
-                _current = [.. _target]; // bez opóźnienia — krawędź ma iść za kursorem
+                _current = [.. _target]; // bez opóźnienia - krawędź ma iść za kursorem
                 _hasRect = true;
                 scale = _resizeScale;
             }
@@ -484,7 +533,7 @@ public sealed class FocusController
                         }
                         else
                         {
-                            // Pod kursorem nie ma tekstu (albo OCR jeszcze liczy) — zwykły prostokąt.
+                            // Pod kursorem nie ma tekstu (albo OCR jeszcze liczy) - zwykły prostokąt.
                             UpdateAnchor(cursor, p.DeadZone * scale);
                             targets.Add(new Hole(RectD.FromCenter(_anchorX, _anchorY, p.Width * scale, p.Height * scale), radius));
                         }
@@ -557,7 +606,7 @@ public sealed class FocusController
             ColorUtil.TryParse(p.BorderColor, out frame.BorderColor);
             frame.DimOpacity = (float)p.DimOpacity;
             frame.BorderOpacity = p.BorderWidth > 0 || p.Glow > 0 ? (float)p.BorderOpacity : 0f;
-            // Przy zdaniu sąsiednie słowa są tuż obok — szeroka miękka krawędź rozjaśniałaby je, więc ją zawężamy.
+            // Przy zdaniu sąsiednie słowa są tuż obok - szeroka miękka krawędź rozjaśniałaby je, więc ją zawężamy.
             double feather = _mode == FocusMode.Text && p.TextUnit == TextUnit.Sentence ? Math.Min(p.Feather, 4) : p.Feather;
             frame.Feather = (float)(feather * scale);
             frame.BorderWidth = (float)(p.BorderWidth * scale);

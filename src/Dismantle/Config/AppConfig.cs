@@ -5,24 +5,25 @@ namespace Dismantle.Config;
 /// <summary>Cała konfiguracja aplikacji (zapisywana w %APPDATA%\Dismantle\config.json).</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 4;
+    /// <summary>Wersja formatu pliku ustawień. 1.0.0 to pierwsze wydanie: wcześniejszych formatów nie ma.</summary>
+    public const int CurrentVersion = 1;
 
     public int Version { get; set; } = CurrentVersion;
 
     /// <summary>Nazwa aktywnego profilu.</summary>
     public string ActiveProfile { get; set; } = string.Empty;
 
-    /// <summary>Język interfejsu: "auto" (język systemu) albo kod: en, pl, de, fr, es, it, ru.</summary>
-    public string Language { get; set; } = "auto";
+    /// <summary>Język interfejsu: kod (en, pl, de, fr, es, it, ru) albo "auto" (język Windows). Domyślnie angielski.</summary>
+    public string Language { get; set; } = "en";
 
     /// <summary>Język rozpoznawania tekstu (OCR): "auto" albo tag języka zainstalowanego w Windows (np. "pl", "en-US").</summary>
     public string OcrLanguage { get; set; } = "auto";
 
     /// <summary>
     /// "Klawisz Dismantle": krótkie naciśnięcie włącza/wyłącza, przytrzymanie chwilowo odwraca stan,
-    /// a w połączeniu z innymi klawiszami wywołuje akcje (1–9, M, B, P, strzałki, kółko myszy).
+    /// a w połączeniu z innymi klawiszami wywołuje akcje (1-9, M, B, P, strzałki, kółko myszy).
     /// Nazwy: RightCtrl, RightShift, Apps, ScrollLock, Pause, Insert, F13…F24
-    /// (prawy Alt odpada — na wielu klawiaturach to AltGr do znaków narodowych).
+    /// (prawy Alt odpada - na wielu klawiaturach to AltGr do znaków narodowych).
     /// </summary>
     public string DismantleKey { get; set; } = "RightCtrl";
 
@@ -53,21 +54,7 @@ public sealed class AppConfig
         Profiles ??= [];
         Profiles.RemoveAll(p => p is null);
         if (Profiles.Count == 0) Profiles.AddRange(CreateDefaultProfiles());
-
-        // Wersja 2 dodała tryb "tekst pod myszką" — dopisz gotowy profil do starszych konfiguracji.
-        if (Version < 2)
-        {
-            if (Profiles.All(p => p.Mode != FocusMode.Text)) Profiles.Add(CreateTextProfile());
-            Version = 2;
-        }
-        // Wersja 3 dodała tryb "element pod myszką".
-        if (Version < 3)
-        {
-            if (Profiles.All(p => p.Mode != FocusMode.Element)) Profiles.Add(CreateElementProfile());
-            Version = 3;
-        }
-        // Wersja 4: język interfejsu i samouczek (pokazany raz po aktualizacji).
-        if (Version < CurrentVersion) Version = CurrentVersion;
+        Version = CurrentVersion;
 
         foreach (var p in Profiles) p.Normalize();
 
@@ -84,11 +71,11 @@ public sealed class AppConfig
         HoldDelayMs = Math.Clamp(HoldDelayMs, 100, 2000);
         FadeMs = Math.Clamp(FadeMs, 0, 2000);
         if (string.IsNullOrWhiteSpace(DismantleKey)) DismantleKey = "RightCtrl";
-        if (string.IsNullOrWhiteSpace(Language)) Language = "auto";
+        if (string.IsNullOrWhiteSpace(Language)) Language = "en";
         if (string.IsNullOrWhiteSpace(OcrLanguage)) OcrLanguage = "auto";
     }
 
-    /// <summary>Domyślna konfiguracja — nazwy profili w bieżącym języku interfejsu.</summary>
+    /// <summary>Domyślna konfiguracja - nazwy profili w bieżącym języku interfejsu.</summary>
     public static AppConfig CreateDefault()
     {
         var cfg = new AppConfig();

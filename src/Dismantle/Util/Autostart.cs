@@ -1,4 +1,6 @@
 using Microsoft.Win32;
+using Dismantle.Diagnostics;
+using System.IO;
 
 namespace Dismantle.Util;
 
@@ -8,7 +10,29 @@ internal static class Autostart
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "Dismantle";
 
-    private static string Command => $"\"{Environment.ProcessPath}\"";
+    /// <summary>
+    /// Zawsze okienkowy Dismantle.exe - także gdy zmianę robi konsolowy Dismantle.com (CLI);
+    /// inaczej przy każdym logowaniu otwierałoby się okno konsoli.
+    /// </summary>
+    private static string Command
+    {
+        get
+        {
+            var path = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Dismantle.exe");
+            if (path.EndsWith(".com", StringComparison.OrdinalIgnoreCase)) path = Path.ChangeExtension(path, ".exe");
+            return $"\"{path}\"";
+        }
+    }
+
+    /// <summary>Co jest teraz w rejestrze (albo null) - do `dismantle autostart`.</summary>
+    public static string? CurrentValue
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(ValueName) as string;
+        }
+    }
 
     public static bool IsEnabled
     {
@@ -24,24 +48,5 @@ internal static class Autostart
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         if (enabled) key.SetValue(ValueName, Command);
         else key.DeleteValue(ValueName, throwOnMissingValue: false);
-    }
-
-    /// <summary>
-    /// Program nazywał się wcześniej "Dimmer": jeśli stary wpis autostartu istnieje,
-    /// zastąp go wpisem dla Dismantle (stary wskazywałby na nieistniejący Dimmer.exe).
-    /// </summary>
-    public static void MigrateFromOldName()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-            if (key?.GetValue("Dimmer") is null) return;
-            key.DeleteValue("Dimmer", throwOnMissingValue: false);
-            key.SetValue(ValueName, Command);
-        }
-        catch
-        {
-            // Brak dostępu do rejestru — autostart trzeba będzie włączyć ponownie w ustawieniach.
-        }
     }
 }

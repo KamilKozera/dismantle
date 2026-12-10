@@ -12,6 +12,7 @@ using Dismantle.Localization;
 using Dismantle.Text;
 using Dismantle.UI.Controls;
 using Dismantle.Util;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.UI.Settings;
 
@@ -66,8 +67,8 @@ public partial class SettingsWindow : Window
 
         var version = typeof(SettingsWindow).Assembly.GetName().Version ?? new Version(1, 0, 0);
         VersionText.Text = Loc.T("about.version", $"{version.Major}.{version.Minor}.{version.Build}");
-        FilesCard.Description = Store.FilePath;
-        LogCard.Description = AppPaths.LogFile;
+        FolderText.Text = AppPaths.Display(Store.Directory);
+        LogCard.Description = AppPaths.Display(AppPaths.LogFile);
 
         Loc.Instance.LanguageChanged += OnLanguageChanged;
         SourceInitialized += (_, _) =>
@@ -110,10 +111,10 @@ public partial class SettingsWindow : Window
         UpdateResponsive();
     }
 
-    /// <summary>Konfiguracja została podmieniona (np. edycja config.json) — wczytaj wszystko od nowa.</summary>
+    /// <summary>Konfiguracja została podmieniona (np. edycja config.json) - wczytaj wszystko od nowa.</summary>
     internal void ReloadFromStore() => LoadAll();
 
-    /// <summary>Rozmiar albo profil zmieniony skrótem — odśwież wartości.</summary>
+    /// <summary>Rozmiar albo profil zmieniony skrótem - odśwież wartości.</summary>
     internal void RefreshValues()
     {
         var active = Controller.Profile;
@@ -176,22 +177,29 @@ public partial class SettingsWindow : Window
         }
     }
 
+    /// <summary>Wybór trybu: pięć kompaktowych przycisków (ikona i nazwa); opis wybranego trybu jest pod spodem.</summary>
     private void BuildModeTiles()
     {
         foreach (var mode in new[] { FocusMode.Spotlight, FocusMode.Ruler, FocusMode.Text, FocusMode.Element, FocusMode.ActiveWindow })
         {
-            var panel = new StackPanel();
-            var icon = new ModeIcon { Mode = mode, Width = 26, Height = 26, HorizontalAlignment = HorizontalAlignment.Left };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var icon = new ModeIcon { Mode = mode, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
             icon.SetResourceReference(ModeIcon.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
-            panel.Children.Add(icon);
-            var name = WpfHost.Text($"mode.{mode}", "BodyText");
-            name.FontWeight = FontWeights.SemiBold;
-            name.Margin = new Thickness(0, 10, 0, 2);
-            panel.Children.Add(name);
-            var desc = WpfHost.Text($"mode.{mode}.short", "SecondaryText");
-            panel.Children.Add(desc);
+            row.Children.Add(icon);
+            var name = WpfHost.Text($"mode.{mode}");
+            name.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(name);
 
-            var tile = new RadioButton { Style = WpfHost.Style("ModeTileStyle"), Content = panel, Tag = mode };
+            var tile = new RadioButton
+            {
+                Style = WpfHost.Style("ModeTileStyle"),
+                Content = row,
+                Tag = mode,
+                Width = double.NaN,
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(0),
+            };
+            tile.Localized(ToolTipProperty, $"mode.{mode}.short");
             System.Windows.Automation.AutomationProperties.SetLabeledBy(tile, name);
             tile.Checked += (_, _) =>
             {
@@ -232,7 +240,7 @@ public partial class SettingsWindow : Window
 
             var installed = OcrService.InstalledLanguages();
             var autoTag = OcrService.ResolveLanguageTag(null, Loc.Instance.Language);
-            var autoName = installed.FirstOrDefault(l => l.Tag == autoTag).Name ?? autoTag ?? "—";
+            var autoName = installed.FirstOrDefault(l => l.Tag == autoTag).Name ?? autoTag ?? "-";
             FillCombo(OcrBox, new[] { ("auto", Loc.T("general.ocr.auto", autoName)) }
                 .Concat(installed.Select(l => (l.Tag, l.Name))).ToArray());
             OcrBox.IsEnabled = installed.Count > 0;
@@ -246,21 +254,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void BuildQuickStart()
-    {
-        QuickStartPanel.Children.Clear();
-        var key = KeyName;
-        (string Title, string? Desc, string[] Keys)[] rows =
-        [
-            (Loc.T("shortcut.toggle"), Loc.T("shortcut.toggle.desc"), [key]),
-            (Loc.T("shortcut.peek"), Loc.T("shortcut.peek.desc"), [key, "~" + Loc.T("key.hold")]),
-            (Loc.T("shortcut.profile"), null, [key, "1…9"]),
-            (Loc.T("shortcut.mode"), Loc.T("shortcut.mode.desc"), [key, "M"]),
-        ];
-        foreach (var (title, desc, keys) in rows)
-            QuickStartPanel.Children.Add(ShortcutCard(title, desc, keys));
-    }
-
     private void BuildShortcuts()
     {
         ShortcutsPanel.Children.Clear();
@@ -272,7 +265,6 @@ public partial class SettingsWindow : Window
                 (Loc.T("shortcut.toggle"), Loc.T("shortcut.toggle.desc"), [key]),
                 (Loc.T("shortcut.peek"), Loc.T("shortcut.peek.desc"), [key, "~" + Loc.T("key.hold")]),
                 (Loc.T("shortcut.profile"), Loc.T("shortcut.profile.desc"), [key, "1…9"]),
-                (Loc.T("shortcut.tray"), Loc.T("shortcut.tray.desc"), ["@click"]),
             ]),
             (Loc.T("shortcuts.group.active"),
             [
@@ -324,7 +316,6 @@ public partial class SettingsWindow : Window
             RefreshList();
             LoadProfile();
             LoadGeneral();
-            BuildQuickStart();
             BuildShortcuts();
         }
         finally
@@ -359,7 +350,6 @@ public partial class SettingsWindow : Window
             _loading = prev;
         }
         ProfilesSubtitle.Text = Loc.T("profiles.subtitle", KeyName);
-        HomeProfileCard.Description = Loc.T("home.profile.desc", KeyName);
     }
 
     private static FrameworkElement ProfileRow(Profile p, int index, string key)
@@ -373,8 +363,12 @@ public partial class SettingsWindow : Window
         icon.SetResourceReference(ModeIcon.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         texts.Children.Add(new TextBlock { Text = p.Name, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
-        var desc = new TextBlock { Text = p.DisplayDescription, Style = WpfHost.Style("SecondaryText"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
-        texts.Children.Add(desc);
+        // Druga linia (tryb) tylko wtedy, gdy mówi coś więcej niż nazwa ("Spotlight / Spotlight" to powtórka).
+        if (!string.Equals(p.DisplayDescription.Trim(), p.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            var desc = new TextBlock { Text = p.DisplayDescription, Style = WpfHost.Style("SecondaryText"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+            texts.Children.Add(desc);
+        }
         Grid.SetColumn(texts, 1);
         grid.Children.Add(icon);
         grid.Children.Add(texts);
@@ -422,7 +416,6 @@ public partial class SettingsWindow : Window
             SelectComboTag(AxisBox, p.AxisLock);
             SelectComboTag(MonitorsBox, p.Monitors);
             SelectComboTag(RulerSpanBox, p.RulerSpan);
-            if (p.BorderWidth > 0 || p.Glow > 0) OutlineExpander.IsExpanded = true;
             Preview.Profile = p;
         }
         finally
@@ -451,7 +444,11 @@ public partial class SettingsWindow : Window
         StartEnabledCheck.IsChecked = cfg.StartEnabled;
         OsdCheck.IsChecked = cfg.ShowOsd;
         try { AutostartCheck.IsChecked = Autostart.IsEnabled; }
-        catch { AutostartCheck.IsChecked = false; }
+        catch (Exception ex)
+        {
+            Log.Warn(LogCat.App, "Could not read the autostart entry from the registry", ex: ex, code: ErrorCodes.AutostartFailed.Id);
+            AutostartCheck.IsChecked = false;
+        }
     }
 
     private void UpdateModeUi()
@@ -462,21 +459,35 @@ public partial class SettingsWindow : Window
 
         ModeDescription.Text = Loc.T($"mode.{mode}.long", KeyName);
 
-        PointerSection.Visibility = Show(pointer);
-        PointerTitle.Text = Loc.T(mode == FocusMode.Text ? "profiles.pointer.text" : "profiles.pointer.element");
-        UnitCard.Visibility = Show(mode == FocusMode.Text);
+        // Najważniejsze: jednostka tekstu, rozmiar (prostokąt, linijka) i siła przyciemnienia.
+        UnitPanel.Visibility = UnitDivider.Visibility = Show(mode == FocusMode.Text);
+        MoveSizeRows(follows ? EssentialsPanel : pointer ? FallbackSizeHost : null);
+        WidthRow.Visibility = HeightDivider.Visibility = Show(mode != FocusMode.Ruler);
+        SizeDivider.Visibility = Show(follows);
 
-        SizeSection.Visibility = Show(mode != FocusMode.ActiveWindow);
-        SizeNote.Visibility = Show(pointer);
-        WidthRow.Visibility = Show(mode != FocusMode.Ruler);
-        HeightDivider.Visibility = WidthRow.Visibility;
+        // Więcej: reszta, zależnie od trybu.
+        TextPaddingRow.Visibility = PaddingDivider.Visibility = FallbackSizeHost.Visibility = Show(pointer);
         OffsetXRow.Visibility = OffsetXDivider.Visibility = Show(mode == FocusMode.Spotlight);
         OffsetYRow.Visibility = OffsetYDivider.Visibility = Show(follows);
-        RulerSpanCard.Visibility = Show(mode == FocusMode.Ruler);
-
-        DeadZoneRow.Visibility = Show(mode != FocusMode.ActiveWindow);
+        RulerSpanPanel.Visibility = RulerSpanDivider.Visibility = Show(mode == FocusMode.Ruler);
+        DeadZoneRow.Visibility = DeadZoneDivider.Visibility = Show(mode != FocusMode.ActiveWindow);
         AxisPanel.Visibility = AxisDivider.Visibility = Show(follows);
-        if (mode == FocusMode.ActiveWindow) AxisDivider.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Szerokość i wysokość: w trybie prostokąta i linijki to podstawowe ustawienia, w trybach tekstu i elementu tylko
+    /// zapas (gdy pod myszką nic nie ma), więc trafiają do sekcji "Więcej". W trybie aktywnego okna ich nie ma.
+    /// </summary>
+    private void MoveSizeRows(Panel? target)
+    {
+        if (SizeRows.Parent is Panel current && !ReferenceEquals(current, target))
+            current.Children.Remove(SizeRows);
+        if (target is not null && SizeRows.Parent is null)
+        {
+            if (ReferenceEquals(target, EssentialsPanel)) target.Children.Insert(target.Children.IndexOf(OpacityRow), SizeRows);
+            else target.Children.Add(SizeRows);
+        }
+        SizeRows.Visibility = Show(target is not null);
     }
 
     private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
@@ -501,7 +512,6 @@ public partial class SettingsWindow : Window
             FillCombos();
             LoadGeneral();
             RefreshList();
-            BuildQuickStart();
             BuildShortcuts();
             SelectComboTag(AxisBox, _selected?.AxisLock ?? AxisLock.None);
             SelectComboTag(MonitorsBox, _selected?.Monitors ?? MonitorPolicy.All);
@@ -591,7 +601,6 @@ public partial class SettingsWindow : Window
         HomeEditButton.Click += (_, _) => ShowPage("profiles");
         AllShortcutsButton.Click += (_, _) => ShowPage("shortcuts");
         HomeTourButton.Click += (_, _) => _host.OpenTour();
-        AboutTourButton.Click += (_, _) => _host.OpenTour();
 
         // Profile
         ProfileList.SelectionChanged += (_, _) =>
@@ -660,7 +669,6 @@ public partial class SettingsWindow : Window
             if (_loading || KeyBox.SelectedItem is not ComboBoxItem { Tag: string key }) return;
             EditGeneral(cfg => cfg.DismantleKey = key);
             BuildShortcuts();
-            BuildQuickStart();
             RefreshList();
             UpdateModeUi();
             RefreshState();
@@ -691,6 +699,7 @@ public partial class SettingsWindow : Window
             }
             catch (Exception ex)
             {
+                Log.Warn(LogCat.App, "Could not change the autostart entry", new { enable = AutostartCheck.IsChecked == true }, ex, ErrorCodes.AutostartFailed.Id);
                 MessageBox.Show(this, ex.Message, Loc.T("general.autostart.error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 AutostartCheck.IsChecked = !AutostartCheck.IsChecked;
             }
@@ -871,8 +880,9 @@ public partial class SettingsWindow : Window
         {
             Process.Start(new ProcessStartInfo(Store.FilePath) { UseShellExecute = true });
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Info(LogCat.Ui, "No program is associated with .json files; opening config.json in Notepad", new { reason = ex.Message });
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Store.FilePath}\"") { UseShellExecute = true });
         }
     }
@@ -885,7 +895,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            Log.Write($"Could not open {target}: {ex.Message}");
+            Log.Warn(LogCat.Ui, "Could not open a file, folder or settings page", new { target }, ex);
         }
     }
 

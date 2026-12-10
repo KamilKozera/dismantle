@@ -116,13 +116,10 @@ internal sealed class ModernMenuRenderer : ToolStripRenderer
         var item = e.Item;
         float h = item.Height;
         var iconRect = new RectangleF(12, (h - 22) / 2, 22, 22);
-        // Mała ikona programu: ciemny kwadrat z jasnym pasem
-        using (var path = ModeIcons.RoundedRect(iconRect, 5))
-        using (var bg = new SolidBrush(Color.FromArgb(255, 22, 26, 34)))
-            g.FillPath(bg, path);
-        using (var band = ModeIcons.RoundedRect(new RectangleF(iconRect.X + 4, iconRect.Y + 8, 14, 6), 2))
-        using (var bright = new SolidBrush(Color.FromArgb(255, 255, 214, 102)))
-            g.FillPath(bright, band);
+        // Logo programu (to samo co ikona w zasobniku), w rozmiarze dopasowanym do DPI menu.
+        int size = (int)Math.Round(iconRect.Width);
+        using (var logo = IconFactory.Draw(size))
+            g.DrawImage(logo, (int)Math.Round(iconRect.X), (int)Math.Round(iconRect.Y), size, size);
 
         float tx = iconRect.Right + 10;
         TextRenderer.DrawText(g, "Dismantle", _headerFont, new Point((int)tx, (int)(h * 0.16)), Theme.Text, TextFormatFlags.NoPadding);

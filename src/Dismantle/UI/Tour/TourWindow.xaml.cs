@@ -11,6 +11,7 @@ using Dismantle.Localization;
 using Dismantle.UI.Controls;
 using Dismantle.UI.Settings;
 using Dismantle.Util;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.UI.Tour;
 
@@ -49,7 +50,7 @@ public partial class TourWindow : Window
             .ToDictionary(g => g.Key, g => g.First());
         _lastEnabled = host.Controller.Enabled;
 
-        // Powitanie: „czytanie” zdanie po zdaniu — to, co Dismantle robi najlepiej.
+        // Powitanie: „czytanie” zdanie po zdaniu - to, co Dismantle robi najlepiej.
         WelcomePreview.Profile = _samples.TryGetValue(FocusMode.Text, out var text) ? text : new Profile { Mode = FocusMode.Text };
         WelcomePreview.UnitOverride = TextUnit.Sentence;
         BuildDots();
@@ -71,7 +72,7 @@ public partial class TourWindow : Window
             try { Autostart.Set(AutostartCheck.IsChecked == true); }
             catch (Exception ex)
             {
-                Log.Write($"Autostart: {ex.Message}");
+                Log.Warn(LogCat.App, "Could not change the autostart entry from the tour", new { enable = AutostartCheck.IsChecked == true }, ex, ErrorCodes.AutostartFailed.Id);
                 AutostartCheck.IsChecked = !AutostartCheck.IsChecked;
             }
         };
@@ -112,7 +113,7 @@ public partial class TourWindow : Window
 
     // ---------------- Z zewnątrz ----------------
 
-    /// <summary>Przyciemnianie włączone / wyłączone (np. klawiszem) — odhacz zadanie „naciśnij”.</summary>
+    /// <summary>Przyciemnianie włączone / wyłączone (np. klawiszem) - odhacz zadanie „naciśnij”.</summary>
     internal void RefreshState()
     {
         bool on = _host.Controller.Enabled;
@@ -128,7 +129,7 @@ public partial class TourWindow : Window
         UpdateTasks();
     }
 
-    /// <summary>Klawisz Dismantle przytrzymany / puszczony — odhacz zadanie „przytrzymaj”.</summary>
+    /// <summary>Klawisz Dismantle przytrzymany / puszczony - odhacz zadanie „przytrzymaj”.</summary>
     internal void NotifyHold(bool held)
     {
         if (_page != 1) return;
@@ -142,7 +143,7 @@ public partial class TourWindow : Window
 
     // ---------------- Strony ----------------
 
-    /// <summary>Pokaż krok bez animacji (diagnostyka --ui-snapshot).</summary>
+    /// <summary>Pokaż krok bez animacji (`dismantle ui snapshot`).</summary>
     internal void ShowStep(int page) => Go(page, animate: false);
 
     private void Go(int page, bool animate = true)
@@ -229,6 +230,8 @@ public partial class TourWindow : Window
             name.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(name);
             var button = new RadioButton { Style = WpfHost.Style("ModeTileStyle"), Content = row, Width = double.NaN, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0) };
+            // Nazwa przycisku dla czytników ekranu (i automatyzacji) z napisu w środku.
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(button, name);
             button.Checked += (_, _) => SelectMode(mode);
             _modeButtons[mode] = button;
             ModeButtons.Children.Add(button);
@@ -267,7 +270,11 @@ public partial class TourWindow : Window
     private void LoadToggles()
     {
         try { AutostartCheck.IsChecked = Autostart.IsEnabled; }
-        catch { AutostartCheck.IsChecked = false; }
+        catch (Exception ex)
+        {
+            Log.Warn(LogCat.App, "Could not read the autostart entry from the registry", ex: ex, code: ErrorCodes.AutostartFailed.Id);
+            AutostartCheck.IsChecked = false;
+        }
         OsdCheck.IsChecked = _host.Store.Config.ShowOsd;
     }
 
@@ -294,7 +301,6 @@ public partial class TourWindow : Window
         [
             (Loc.T("shortcut.wheel"), Loc.T("shortcut.wheel.desc"), [key, "@wheel"]),
             (Loc.T("shortcut.shiftWheel"), Loc.T("shortcut.shiftWheel.desc"), [key, "Shift", "@wheel"]),
-            (Loc.T("shortcut.drag"), Loc.T("shortcut.drag.desc"), [key, "@drag"]),
             (Loc.T("shortcut.pin"), Loc.T("shortcut.pin.desc"), [key, "P"]),
             (Loc.T("shortcut.next"), Loc.T("shortcut.next.desc"), [key, "↓", "/", "↑"]),
         ];

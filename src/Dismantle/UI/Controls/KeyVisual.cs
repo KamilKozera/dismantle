@@ -6,7 +6,7 @@ namespace Dismantle.UI.Controls;
 
 /// <summary>
 /// Skróty narysowane jak klawisze: [Prawy Ctrl] + [M].
-/// Części: nazwy klawiszy; "+" i "/" to separatory; "@wheel", "@drag", "@click" — akcje myszy.
+/// Części: nazwy klawiszy; "+" i "/" to separatory; "@wheel", "@drag", "@click" - akcje myszy.
 /// </summary>
 public static class KeyVisual
 {

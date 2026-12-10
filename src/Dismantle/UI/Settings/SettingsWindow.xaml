@@ -63,28 +63,30 @@
                         </Grid>
                     </Border>
 
-                    <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T home.profile.section}" />
-                    <ui:SettingsCard Glyph="&#xE8F1;" Header="{l:T home.profile}" x:Name="HomeProfileCard">
+                    <ui:SettingsCard Glyph="&#xE8F1;" Header="{l:T home.profile}" x:Name="HomeProfileCard" Margin="0,8,0,0">
                         <StackPanel Orientation="Horizontal">
                             <ComboBox x:Name="HomeProfileBox" MinWidth="220" />
                             <Button x:Name="HomeEditButton" Content="{l:T home.profile.edit}" Margin="8,0,0,0" />
                         </StackPanel>
                     </ui:SettingsCard>
 
-                    <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T home.quickstart}" />
-                    <StackPanel x:Name="QuickStartPanel" />
-                    <Button x:Name="AllShortcutsButton" Style="{StaticResource LinkButtonStyle}" Margin="2,10,0,0" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{l:T home.allShortcuts}" />
-                            <TextBlock Style="{StaticResource IconText}" Text="&#xE76C;" FontSize="11" Margin="6,1,0,0"
-                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                        </StackPanel>
-                    </Button>
-
-                    <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T home.help}" />
-                    <ui:SettingsCard Glyph="&#xE897;" Header="{l:T home.tour}" Description="{l:T home.tour.desc}">
-                        <Button x:Name="HomeTourButton" Style="{StaticResource AccentButtonStyle}" Content="{l:T home.tour.start}" MinWidth="120" />
-                    </ui:SettingsCard>
+                    <!-- Reszta tylko jako spokojne linki: wszystkie skróty i samouczek. -->
+                    <WrapPanel Margin="2,18,0,0">
+                        <Button x:Name="AllShortcutsButton" Style="{StaticResource LinkButtonStyle}" Margin="0,0,28,6">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{l:T home.allShortcuts}" />
+                                <TextBlock Style="{StaticResource IconText}" Text="&#xE76C;" FontSize="11" Margin="6,1,0,0"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="HomeTourButton" Style="{StaticResource LinkButtonStyle}" Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{l:T home.tour}" />
+                                <TextBlock Style="{StaticResource IconText}" Text="&#xE76C;" FontSize="11" Margin="6,1,0,0"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
 
@@ -98,7 +100,8 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="ListColumn" Width="264" />
                     <ColumnDefinition x:Name="GapColumn" Width="20" />
-                    <ColumnDefinition Width="*" />
+                    <!-- Edytor obok listy; w szerokim oknie wolne miejsce zostaje z prawej, a nie między listą a edytorem. -->
+                    <ColumnDefinition x:Name="EditorColumn" Width="*" MaxWidth="792" />
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.ColumnSpan="3" Margin="0,0,16,0">
@@ -139,7 +142,7 @@
                         <!-- Podgląd -->
                         <Border Style="{StaticResource CardStyle}" Padding="0">
                             <StackPanel>
-                                <ui:ProfilePreview x:Name="Preview" Height="236" Margin="6,6,6,0" />
+                                <ui:ProfilePreview x:Name="Preview" Height="210" Margin="6,6,6,0" />
                                 <DockPanel Margin="16,10,12,10">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="{l:T profiles.onScreen}" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
@@ -157,74 +160,64 @@
 
                         <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T profiles.mode}" />
                         <WrapPanel x:Name="ModeTiles" />
-                        <TextBlock x:Name="ModeDescription" Style="{StaticResource SecondaryText}" FontSize="13" Margin="2,4,0,0" />
+                        <TextBlock x:Name="ModeDescription" Style="{StaticResource SecondaryText}" FontSize="13" Margin="2,2,0,0" TextWrapping="Wrap" />
 
-                        <!-- Tekst i element pod myszką -->
-                        <StackPanel x:Name="PointerSection">
-                            <TextBlock x:Name="PointerTitle" Style="{StaticResource SectionTitleText}" />
-                            <ui:SettingsCard x:Name="UnitCard" Header="{l:T profiles.unit}" Description="{l:T profiles.unit.desc}" Margin="0,0,0,4">
-                                <Border CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                        Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="UnitLine" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Line}" />
-                                        <RadioButton x:Name="UnitSentence" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Sentence}" />
-                                        <RadioButton x:Name="UnitParagraph" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Paragraph}" />
-                                    </StackPanel>
-                                </Border>
-                            </ui:SettingsCard>
-                            <Border Style="{StaticResource CardStyle}" Padding="16,2">
-                                <local:SliderRow x:Name="TextPaddingRow" Header="{l:T profiles.padding}" Hint="{l:T profiles.padding.hint}"
-                                                 Minimum="0" Maximum="40" Step="1" Unit="px" />
-                            </Border>
-                        </StackPanel>
-
-                        <!-- Rozmiar i położenie -->
-                        <StackPanel x:Name="SizeSection">
-                            <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T profiles.size}" />
-                            <TextBlock x:Name="SizeNote" Style="{StaticResource SecondaryText}" Margin="2,-4,0,8" Text="{l:T profiles.size.fallback}" />
-                            <Border Style="{StaticResource CardStyle}" Padding="16,2">
-                                <StackPanel>
+                        <!-- Najważniejsze: tylko to, co zmienia się najczęściej -->
+                        <Border Style="{StaticResource CardStyle}" Padding="16,2" Margin="0,14,0,0">
+                            <StackPanel x:Name="EssentialsPanel">
+                                <DockPanel x:Name="UnitPanel" Margin="0,12">
+                                    <Border DockPanel.Dock="Right" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                            Background="{DynamicResource ControlFillColorDefaultBrush}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="UnitLine" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Line}" />
+                                            <RadioButton x:Name="UnitSentence" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Sentence}" />
+                                            <RadioButton x:Name="UnitParagraph" Style="{StaticResource SegmentStyle}" Content="{l:T unit.Paragraph}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.unit}" VerticalAlignment="Center" ToolTip="{l:T profiles.unit.desc}" />
+                                </DockPanel>
+                                <Border x:Name="UnitDivider" Style="{StaticResource DividerStyle}" />
+                                <StackPanel x:Name="SizeRows">
                                     <local:SliderRow x:Name="WidthRow" Header="{l:T profiles.width}" Hint="{l:T profiles.width.hint}" Minimum="40" Maximum="3000" Step="10" Unit="px" />
                                     <Border x:Name="HeightDivider" Style="{StaticResource DividerStyle}" />
                                     <local:SliderRow x:Name="HeightRow" Header="{l:T profiles.height}" Hint="{l:T profiles.height.hint}" Minimum="16" Maximum="2000" Step="2" Unit="px" />
-                                    <Border x:Name="OffsetXDivider" Style="{StaticResource DividerStyle}" />
-                                    <local:SliderRow x:Name="OffsetXRow" Header="{l:T profiles.offsetX}" Hint="{l:T profiles.offsetX.hint}" Minimum="-600" Maximum="600" Step="5" Unit="px" />
-                                    <Border x:Name="OffsetYDivider" Style="{StaticResource DividerStyle}" />
-                                    <local:SliderRow x:Name="OffsetYRow" Header="{l:T profiles.offsetY}" Hint="{l:T profiles.offsetY.hint}" Minimum="-600" Maximum="600" Step="5" Unit="px" />
+                                    <Border x:Name="SizeDivider" Style="{StaticResource DividerStyle}" />
                                 </StackPanel>
-                            </Border>
-                            <ui:SettingsCard x:Name="RulerSpanCard" Header="{l:T profiles.rulerSpan}" Description="{l:T profiles.rulerSpan.desc}" Margin="0,4,0,0">
-                                <ComboBox x:Name="RulerSpanBox" MinWidth="220" />
-                            </ui:SettingsCard>
-                        </StackPanel>
-
-                        <!-- Wygląd -->
-                        <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T profiles.look}" />
-                        <Border Style="{StaticResource CardStyle}" Padding="16,2">
-                            <StackPanel>
                                 <local:SliderRow x:Name="OpacityRow" Header="{l:T profiles.opacity}" Hint="{l:T profiles.opacity.hint}" Minimum="0" Maximum="100" Step="1" Unit="%" />
-                                <Border Style="{StaticResource DividerStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Więcej: wszystko inne, zwinięte, żeby nie przytłaczało -->
+                        <Expander x:Name="MoreExpander" Margin="0,8,0,0" HorizontalAlignment="Stretch">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal" Margin="0,6">
+                                    <TextBlock Style="{StaticResource IconText}" Text="&#xE713;" FontSize="16" Margin="0,0,14,0" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.more}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel x:Name="MorePanel" Margin="4,0">
+                                <local:SliderRow x:Name="TextPaddingRow" Header="{l:T profiles.padding}" Hint="{l:T profiles.padding.hint}" Minimum="0" Maximum="40" Step="1" Unit="px" />
+                                <Border x:Name="PaddingDivider" Style="{StaticResource DividerStyle}" />
+                                <StackPanel x:Name="FallbackSizeHost">
+                                    <TextBlock x:Name="SizeNote" Style="{StaticResource SecondaryText}" Margin="0,12,0,0" Text="{l:T profiles.size.fallback}" />
+                                </StackPanel>
+                                <local:SliderRow x:Name="OffsetXRow" Header="{l:T profiles.offsetX}" Hint="{l:T profiles.offsetX.hint}" Minimum="-600" Maximum="600" Step="5" Unit="px" />
+                                <Border x:Name="OffsetXDivider" Style="{StaticResource DividerStyle}" />
+                                <local:SliderRow x:Name="OffsetYRow" Header="{l:T profiles.offsetY}" Hint="{l:T profiles.offsetY.hint}" Minimum="-600" Maximum="600" Step="5" Unit="px" />
+                                <Border x:Name="OffsetYDivider" Style="{StaticResource DividerStyle}" />
+                                <DockPanel x:Name="RulerSpanPanel" Margin="0,12">
+                                    <ComboBox x:Name="RulerSpanBox" DockPanel.Dock="Right" MinWidth="200" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.rulerSpan}" VerticalAlignment="Center" ToolTip="{l:T profiles.rulerSpan.desc}" />
+                                </DockPanel>
+                                <Border x:Name="RulerSpanDivider" Style="{StaticResource DividerStyle}" />
                                 <local:ColorRow x:Name="DimColorRow" Header="{l:T profiles.dimColor}"
                                                 Presets="color.black=#000000;color.graphite=#1C1C1E;color.gray=#3A3A3C;color.navy=#0B1220;color.sepia=#1E1408;color.forest=#0D1A12" />
                                 <Border Style="{StaticResource DividerStyle}" />
                                 <local:SliderRow x:Name="RadiusRow" Header="{l:T profiles.radius}" Minimum="0" Maximum="200" Step="1" Unit="px" />
                                 <Border Style="{StaticResource DividerStyle}" />
                                 <local:SliderRow x:Name="FeatherRow" Header="{l:T profiles.feather}" Hint="{l:T profiles.feather.hint}" Minimum="0" Maximum="150" Step="1" Unit="px" />
-                            </StackPanel>
-                        </Border>
 
-                        <!-- Obwódka i poświata -->
-                        <Expander x:Name="OutlineExpander" Margin="0,8,0,0" HorizontalAlignment="Stretch">
-                            <Expander.Header>
-                                <StackPanel Orientation="Horizontal" Margin="0,6">
-                                    <TextBlock Style="{StaticResource IconText}" Text="&#xE790;" FontSize="18" Margin="0,0,16,0" />
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.outline}" />
-                                        <TextBlock Style="{StaticResource SecondaryText}" Text="{l:T profiles.outline.desc}" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Expander.Header>
-                            <StackPanel Margin="4,0">
+                                <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T profiles.outline}" Margin="0,18,0,2" />
                                 <local:SliderRow x:Name="BorderWidthRow" Header="{l:T profiles.borderWidth}" Minimum="0" Maximum="20" Step="0.5" Unit="px" />
                                 <Border Style="{StaticResource DividerStyle}" />
                                 <local:SliderRow x:Name="GlowRow" Header="{l:T profiles.glow}" Hint="{l:T profiles.glow.hint}" Minimum="0" Maximum="120" Step="1" Unit="px" />
@@ -233,39 +226,23 @@
                                 <Border Style="{StaticResource DividerStyle}" />
                                 <local:ColorRow x:Name="BorderColorRow" Header="{l:T profiles.borderColor}"
                                                 Presets="color.blue=#5AB4FF;color.yellow=#FFD666;color.green=#7CE38B;color.red=#FF7A7A;color.purple=#C792EA;color.white=#FFFFFF" />
-                            </StackPanel>
-                        </Expander>
 
-                        <!-- Ruch -->
-                        <Expander x:Name="MotionExpander" Margin="0,8,0,0" HorizontalAlignment="Stretch">
-                            <Expander.Header>
-                                <StackPanel Orientation="Horizontal" Margin="0,6">
-                                    <TextBlock Style="{StaticResource IconText}" Text="&#xE7C2;" FontSize="18" Margin="0,0,16,0" />
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.motion}" />
-                                        <TextBlock Style="{StaticResource SecondaryText}" Text="{l:T profiles.motion.desc}" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Expander.Header>
-                            <StackPanel Margin="4,0">
+                                <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T profiles.motion}" Margin="0,18,0,2" />
                                 <local:SliderRow x:Name="SmoothingRow" Header="{l:T profiles.smoothing}" Hint="{l:T profiles.smoothing.hint}" Minimum="0" Maximum="400" Step="5" Unit="ms" />
-                                <Border Style="{StaticResource DividerStyle}" />
+                                <Border x:Name="DeadZoneDivider" Style="{StaticResource DividerStyle}" />
                                 <local:SliderRow x:Name="DeadZoneRow" Header="{l:T profiles.deadZone}" Hint="{l:T profiles.deadZone.hint}" Minimum="0" Maximum="60" Step="1" Unit="px" />
                                 <Border x:Name="AxisDivider" Style="{StaticResource DividerStyle}" />
                                 <DockPanel x:Name="AxisPanel" Margin="0,12">
                                     <ComboBox x:Name="AxisBox" DockPanel.Dock="Right" MinWidth="200" Margin="12,0,0,0" VerticalAlignment="Center" />
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.axis}" />
-                                        <TextBlock Style="{StaticResource SecondaryText}" Text="{l:T profiles.axis.desc}" />
-                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.axis}" VerticalAlignment="Center" ToolTip="{l:T profiles.axis.desc}" />
+                                </DockPanel>
+                                <Border Style="{StaticResource DividerStyle}" />
+                                <DockPanel Margin="0,12,0,14">
+                                    <ComboBox x:Name="MonitorsBox" DockPanel.Dock="Right" MinWidth="200" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.monitors}" VerticalAlignment="Center" ToolTip="{l:T profiles.monitors.desc}" />
                                 </DockPanel>
                             </StackPanel>
                         </Expander>
-
-                        <!-- Monitory -->
-                        <ui:SettingsCard Glyph="&#xE7F4;" Header="{l:T profiles.monitors}" Description="{l:T profiles.monitors.desc}" Margin="0,8,0,0">
-                            <ComboBox x:Name="MonitorsBox" MinWidth="220" />
-                        </ui:SettingsCard>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -277,16 +254,15 @@
                     <ui:SettingsCard Glyph="&#xE765;" Header="{l:T shortcuts.key}" Description="{l:T shortcuts.key.desc}">
                         <ComboBox x:Name="KeyBox" MinWidth="220" />
                     </ui:SettingsCard>
-                    <Border Style="{StaticResource CardStyle}" Padding="16,2" Margin="0,4,0,0">
-                        <local:SliderRow x:Name="HoldRow" Header="{l:T shortcuts.hold}" Hint="{l:T shortcuts.hold.hint}" Minimum="100" Maximum="1000" Step="10" Unit="ms" />
-                    </Border>
                     <StackPanel x:Name="ShortcutsPanel" />
-                    <Border Style="{StaticResource CardStyle}" Margin="0,22,0,0" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                        <DockPanel>
-                            <TextBlock Style="{StaticResource IconText}" Text="&#xE946;" Margin="0,1,14,0" VerticalAlignment="Top" />
-                            <TextBlock x:Name="ShortcutsNote" Style="{StaticResource SecondaryText}" FontSize="13" />
-                        </DockPanel>
-                    </Border>
+                    <TextBlock x:Name="ShortcutsNote" Style="{StaticResource SecondaryText}" FontSize="13" Margin="2,18,0,0" TextWrapping="Wrap" />
+
+                    <Expander x:Name="ShortcutsAdvanced" Margin="0,18,0,0" HorizontalAlignment="Stretch">
+                        <Expander.Header>
+                            <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.advanced}" Margin="0,6" />
+                        </Expander.Header>
+                        <local:SliderRow x:Name="HoldRow" Header="{l:T shortcuts.hold}" Hint="{l:T shortcuts.hold.hint}" Minimum="100" Maximum="1000" Step="10" Unit="ms" Margin="4,0" />
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
 
@@ -295,7 +271,7 @@
                 <StackPanel Margin="28,18,28,32" MaxWidth="980" HorizontalAlignment="Stretch">
                     <TextBlock Style="{StaticResource PageTitleText}" Text="{l:T general.title}" />
 
-                    <ui:SettingsCard Glyph="&#xE774;" Header="{l:T general.language}" Description="{l:T general.language.desc}">
+                    <ui:SettingsCard Glyph="&#xE774;" Header="{l:T general.language}">
                         <ComboBox x:Name="LanguageBox" MinWidth="220" />
                     </ui:SettingsCard>
 
@@ -303,43 +279,51 @@
                     <ui:SettingsCard Glyph="&#xE7E8;" Header="{l:T general.autostart}" Description="{l:T general.autostart.desc}">
                         <CheckBox x:Name="AutostartCheck" Style="{StaticResource ToggleSwitchStyle}" AutomationProperties.Name="{l:T general.autostart}" />
                     </ui:SettingsCard>
-                    <ui:SettingsCard Glyph="&#xE706;" Header="{l:T general.startEnabled}" Description="{l:T general.startEnabled.desc}" Margin="0,4,0,0">
+                    <ui:SettingsCard Glyph="&#xE706;" Header="{l:T general.startEnabled}" Margin="0,4,0,0">
                         <CheckBox x:Name="StartEnabledCheck" Style="{StaticResource ToggleSwitchStyle}" AutomationProperties.Name="{l:T general.startEnabled}" />
                     </ui:SettingsCard>
-
-                    <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T general.feedback}" />
-                    <ui:SettingsCard Glyph="&#xE8BD;" Header="{l:T general.osd}" Description="{l:T general.osd.desc}">
+                    <ui:SettingsCard Glyph="&#xE8BD;" Header="{l:T general.osd}" Description="{l:T general.osd.desc}" Margin="0,4,0,0">
                         <CheckBox x:Name="OsdCheck" Style="{StaticResource ToggleSwitchStyle}" AutomationProperties.Name="{l:T general.osd}" />
                     </ui:SettingsCard>
-                    <Border Style="{StaticResource CardStyle}" Padding="16,2" Margin="0,4,0,0">
-                        <local:SliderRow x:Name="FadeRow" Header="{l:T general.fade}" Hint="{l:T general.fade.hint}" Minimum="0" Maximum="600" Step="10" Unit="ms" />
-                    </Border>
 
                     <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T general.ocr}" />
                     <ui:SettingsCard x:Name="OcrCard" Glyph="&#xE8D2;" Header="{l:T general.ocr.language}">
                         <ComboBox x:Name="OcrBox" MinWidth="220" />
                     </ui:SettingsCard>
-                    <Border Style="{StaticResource CardStyle}" Margin="0,4,0,0">
-                        <DockPanel>
-                            <Button x:Name="OcrAddButton" DockPanel.Dock="Right" Content="{l:T general.ocr.add}" VerticalAlignment="Center" Margin="12,0,0,0" />
-                            <TextBlock Style="{StaticResource IconText}" Text="&#xEA18;" Margin="2,0,18,0" FontSize="20" />
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.ocr.privacy}" />
-                                <TextBlock Style="{StaticResource SecondaryText}" Text="{l:T general.ocr.privacy.desc}" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
 
-                    <TextBlock Style="{StaticResource SectionTitleText}" Text="{l:T general.files}" />
-                    <ui:SettingsCard x:Name="FilesCard" Glyph="&#xE8B7;" Header="{l:T general.files.folder}">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="OpenFolderButton" Content="{l:T general.files.open}" />
-                            <Button x:Name="EditConfigButton" Content="{l:T general.files.edit}" Margin="8,0,0,0" />
+                    <!-- Rzadko potrzebne: zwinięte -->
+                    <Expander x:Name="GeneralAdvanced" Margin="0,18,0,0" HorizontalAlignment="Stretch">
+                        <Expander.Header>
+                            <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.advanced}" Margin="0,6" />
+                        </Expander.Header>
+                        <StackPanel Margin="4,0">
+                            <local:SliderRow x:Name="FadeRow" Header="{l:T general.fade}" Hint="{l:T general.fade.hint}" Minimum="0" Maximum="600" Step="10" Unit="ms" />
+                            <Border Style="{StaticResource DividerStyle}" />
+                            <DockPanel Margin="0,12">
+                                <Button x:Name="OcrAddButton" DockPanel.Dock="Right" Content="{l:T general.ocr.add}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.ocr.more}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </DockPanel>
+                            <Border Style="{StaticResource DividerStyle}" />
+                            <DockPanel Margin="0,12">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <Button x:Name="OpenFolderButton" Content="{l:T general.files.open}" />
+                                    <Button x:Name="EditConfigButton" Content="{l:T general.files.edit}" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.files.folder}" />
+                                    <TextBlock x:Name="FolderText" Style="{StaticResource SecondaryText}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border Style="{StaticResource DividerStyle}" />
+                            <DockPanel Margin="0,12,0,14">
+                                <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="{l:T general.reset.button}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T general.reset}" />
+                                    <TextBlock Style="{StaticResource SecondaryText}" Text="{l:T general.reset.desc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
                         </StackPanel>
-                    </ui:SettingsCard>
-                    <ui:SettingsCard Glyph="&#xE72C;" Header="{l:T general.reset}" Description="{l:T general.reset.desc}" Margin="0,4,0,0">
-                        <Button x:Name="ResetButton" Content="{l:T general.reset.button}" />
-                    </ui:SettingsCard>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
 
@@ -362,10 +346,7 @@
                         </Grid>
                     </Border>
 
-                    <ui:SettingsCard Glyph="&#xE897;" Header="{l:T about.tour}" Description="{l:T about.tour.desc}" Margin="0,8,0,0">
-                        <Button x:Name="AboutTourButton" Content="{l:T home.tour.start}" />
-                    </ui:SettingsCard>
-                    <ui:SettingsCard Glyph="&#xEA18;" Header="{l:T about.privacy}" Description="{l:T about.privacy.desc}" Margin="0,4,0,0" />
+                    <ui:SettingsCard Glyph="&#xEA18;" Header="{l:T about.privacy}" Description="{l:T about.privacy.desc}" Margin="0,8,0,0" />
                     <ui:SettingsCard Glyph="&#xE8A5;" Header="{l:T about.license}" Description="{l:T about.license.desc}" Margin="0,4,0,0" />
                     <ui:SettingsCard Glyph="&#xE946;" Header="{l:T about.credits}" Description="{l:T about.credits.desc}" Margin="0,4,0,0" />
                     <ui:SettingsCard x:Name="LogCard" Glyph="&#xE9F9;" Header="{l:T about.log}" Margin="0,4,0,0">

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.UI;
 
@@ -19,37 +20,19 @@ internal static class Theme
                 using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
                 return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
             }
-            catch
+            catch (Exception ex)
             {
+                Diag.Expected(ex, LogCat.Ui, "theme setting unreadable; assuming light theme");
                 return false;
             }
         }
     }
 
-    /// <summary>Kolor akcentu z ustawień Windows (np. niebieski).</summary>
-    public static Color Accent
-    {
-        get
-        {
-            try
-            {
-                if (DwmGetColorizationColor(out uint argb, out _) == 0)
-                {
-                    var c = Color.FromArgb(255, (int)((argb >> 16) & 0xFF), (int)((argb >> 8) & 0xFF), (int)(argb & 0xFF));
-                    // Za ciemny / za jasny akcent słabo widać na tle menu — dopasuj jasność do motywu.
-                    float l = c.GetBrightness();
-                    if (IsDark && l < 0.45f) return Lighten(c, 0.45f - l);
-                    if (!IsDark && l > 0.6f) return Lighten(c, 0.6f - l);
-                    return c;
-                }
-            }
-            catch
-            {
-                // brak DWM — kolor domyślny
-            }
-            return Color.FromArgb(255, 0, 120, 212);
-        }
-    }
+    /// <summary>
+    /// Kolor akcentu marki (spokojny, z logo): w ciemnym motywie ciepły krem jak jasne okno w logo,
+    /// w jasnym łupkowy granat. Te same wartości ma WPF (<see cref="Brand"/>).
+    /// </summary>
+    public static Color Accent => IsDark ? Color.FromArgb(255, 0xEA, 0xD7, 0xA8) : Color.FromArgb(255, 0x2E, 0x47, 0x56);
 
     public static Color Background => IsDark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 249, 249, 249);
     public static Color Surface => IsDark ? Color.FromArgb(255, 56, 56, 56) : Color.FromArgb(255, 255, 255, 255);
@@ -73,18 +56,12 @@ internal static class Theme
             using var font = new Font(name, 10f);
             return string.Equals(font.Name, name, StringComparison.OrdinalIgnoreCase);
         }
-        catch
+        catch (Exception ex)
         {
+            Diag.Expected(ex, LogCat.Ui, $"font \"{name}\" not available");
             return false;
         }
     }
 
-    private static Color Lighten(Color c, float amount)
-    {
-        int Adjust(int v) => Math.Clamp((int)(v + 255 * amount), 0, 255);
-        return Color.FromArgb(c.A, Adjust(c.R), Adjust(c.G), Adjust(c.B));
-    }
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetColorizationColor(out uint colorization, out bool opaqueBlend);
 }

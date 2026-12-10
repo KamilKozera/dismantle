@@ -16,8 +16,8 @@ internal sealed class CapturedImage
     public const int TileRows = 14;
 
     /// <summary>
-    /// "Odciski" kafelków obrazu (siatka TileCols × TileRows) — do wykrywania, czy treść na ekranie
-    /// się zmieniła (np. przewinięcie) i gdzie. Liczone co 3. piksel w co 2. wierszu — wystarczy do tekstu.
+    /// "Odciski" kafelków obrazu (siatka TileCols × TileRows) - do wykrywania, czy treść na ekranie
+    /// się zmieniła (np. przewinięcie) i gdzie. Liczone co 3. piksel w co 2. wierszu - wystarczy do tekstu.
     /// </summary>
     public ulong[] TileFingerprints()
     {

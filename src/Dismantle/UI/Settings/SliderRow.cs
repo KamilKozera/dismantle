@@ -45,16 +45,26 @@ public sealed class SliderRow : UserControl
         nameof(Hint), typeof(string), typeof(SliderRow),
         new PropertyMetadata(null, (d, e) =>
         {
+            // Podpowiedź nie zajmuje miejsca: jest w dymku nad nazwą i nad małą ikoną (i) obok niej.
             var row = (SliderRow)d;
             var text = e.NewValue as string;
-            row._hint.Text = text ?? string.Empty;
-            row._hint.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+            bool has = !string.IsNullOrWhiteSpace(text);
+            row._label.ToolTip = has ? text : null;
+            row._info.ToolTip = has ? text : null;
+            row._info.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
         }));
 
     private readonly TextBlock _label;
-    private readonly TextBlock _hint;
+    private readonly TextBlock _info;
+    // Zakres i krok jak domyślne wartości właściwości poniżej. Bez tego wiersz z Maximum="100" (równym domyślnemu)
+    // nie dostałby wywołania zmiany i suwak zostałby z zakresem 0-10 (domyślnym dla Slider), np. 75% stało na końcu.
     private readonly Slider _slider = new()
     {
+        Minimum = 0,
+        Maximum = 100,
+        TickFrequency = 1,
+        SmallChange = 1,
+        LargeChange = 10,
         VerticalAlignment = VerticalAlignment.Center,
         IsSnapToTickEnabled = true,
         IsMoveToPointEnabled = true,
@@ -68,13 +78,25 @@ public sealed class SliderRow : UserControl
     public SliderRow()
     {
         _label = new TextBlock { Style = WpfHost.Style("BodyText"), VerticalAlignment = VerticalAlignment.Center };
-        _hint = new TextBlock { Style = WpfHost.Style("SecondaryText"), Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+        _info = new TextBlock
+        {
+            Style = WpfHost.Style("IconText"),
+            Text = "\uE946",
+            FontSize = 12,
+            Margin = new Thickness(8, 1, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            Background = System.Windows.Media.Brushes.Transparent, // żeby dymek działał na całej ikonie
+        };
+        _info.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorTertiaryBrush");
+        var labelPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        labelPanel.Children.Add(_label);
+        labelPanel.Children.Add(_info);
         _unit.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
 
         var grid = new Grid { Margin = new Thickness(0, 10, 0, 10) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -83,13 +105,10 @@ public sealed class SliderRow : UserControl
         valuePanel.Children.Add(_unit);
 
         Grid.SetColumn(valuePanel, 1);
-        Grid.SetRow(_hint, 1);
-        Grid.SetColumnSpan(_hint, 2);
-        Grid.SetRow(_slider, 2);
+        Grid.SetRow(_slider, 1);
         Grid.SetColumnSpan(_slider, 2);
-        grid.Children.Add(_label);
+        grid.Children.Add(labelPanel);
         grid.Children.Add(valuePanel);
-        grid.Children.Add(_hint);
         grid.Children.Add(_slider);
         Content = grid;
         Focusable = false;
@@ -105,7 +124,7 @@ public sealed class SliderRow : UserControl
             else if (e.Key == Key.Escape) ShowValue(Value);
             else if (e.Key is Key.Up or Key.Down)
             {
-                // Strzałki w polu: krok w górę / w dół (z Shift — dziesięć kroków).
+                // Strzałki w polu: krok w górę / w dół (z Shift - dziesięć kroków).
                 double step = Step * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1);
                 Commit(Value + (e.Key == Key.Up ? step : -step));
                 _box.Text = Format(Value);

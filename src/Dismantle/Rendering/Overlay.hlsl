@@ -1,4 +1,4 @@
-// Dismantle — shader nakładki.
+// Dismantle - shader nakładki.
 // Rysuje jeden pełnoekranowy trójkąt; dla każdego piksela liczy odległość (SDF)
 // od najbliższego jasnego "okienka" (zaokrąglony prostokąt) i na tej podstawie
 // dobiera przyciemnienie, miękką krawędź, obwódkę i poświatę.

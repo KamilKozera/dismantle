@@ -7,7 +7,7 @@ namespace Dismantle.Localization;
 
 /// <summary>
 /// Tłumaczenia interfejsu. Teksty są w plikach Localization/&lt;język&gt;.json (klucz → tekst),
-/// wbudowanych w program. Brakujący klucz bierze tekst angielski, a jeśli i tego nie ma — sam klucz.
+/// wbudowanych w program. Brakujący klucz bierze tekst angielski, a jeśli i tego nie ma - sam klucz.
 /// <para>
 /// Zmiana języka działa od razu: okna WPF wiążą teksty przez indeksator (<c>{l:T klucz}</c>),
 /// a reszta (menu, podpowiedzi) czyta je przy każdym wyświetleniu.
@@ -62,7 +62,14 @@ public sealed class Loc : INotifyPropertyChanged
     public static string T(string key, params object?[] args)
     {
         try { return string.Format(Instance.Culture, Instance[key], args); }
-        catch (FormatException) { return Instance[key]; }
+        catch (FormatException ex)
+        {
+            // Zły placeholder w tłumaczeniu ({1} przy jednym argumencie itp.) - błąd w pliku <język>.json.
+            Diagnostics.Diag.Unexpected(ex, Diagnostics.LogCat.Loc,
+                $"formatting translation \"{key}\" in {Instance.Language}.json", new { key, text = Instance[key], arguments = args.Length },
+                canThrow: false, code: Diagnostics.ErrorCodes.TranslationMissing);
+            return Instance[key];
+        }
     }
 
     /// <summary>"auto" albo nieobsługiwany kod → język systemu (jeśli go obsługujemy) albo angielski.</summary>
@@ -76,6 +83,9 @@ public sealed class Loc : INotifyPropertyChanged
         var system = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
         return Languages.Any(l => l.Code == system) ? system : "en";
     }
+
+    /// <summary>Wszystkie teksty jednego języka, bez zastępowania angielskimi (selftest: porównanie kluczy i placeholderów).</summary>
+    internal static IReadOnlyDictionary<string, string> StringsFor(string code) => Instance.Load(code);
 
     public void SetLanguage(string? code)
     {
@@ -111,7 +121,8 @@ public sealed class Loc : INotifyPropertyChanged
             }
             catch (Exception ex)
             {
-                Util.Log.Write($"Localization {code}: {ex.Message}");
+                Diagnostics.Diag.Unexpected(ex, Diagnostics.LogCat.Loc, $"loading the embedded translation Localization/{code}.json",
+                    canThrow: false, code: Diagnostics.ErrorCodes.TranslationMissing);
             }
             _cache[code] = result;
             return result;

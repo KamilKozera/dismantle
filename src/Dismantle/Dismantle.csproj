@@ -19,7 +19,10 @@
     <!-- Przy wydaniu z GitHuba wersję nadpisuje tag (np. v1.2.0 → 1.2.0). -->
     <Version>1.0.0</Version>
     <Product>Dismantle</Product>
-    <Description>Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej się skupić.</Description>
+    <Authors>Kamil Kozera</Authors>
+    <Company>Kamil Kozera</Company>
+    <Copyright>Copyright 2026 Kamil Kozera. PolyForm Noncommercial License 1.0.0.</Copyright>
+    <Description>Dismantle: dims the screen except what you are reading.</Description>
     <ApplicationIcon>Assets\Dismantle.ico</ApplicationIcon>
 
     <!-- Program w zasobniku: mało pamięci i wątków ważniejsze niż przepustowość GC.
@@ -29,6 +32,15 @@
 
     <!-- Tylko języki, które obsługuje Dismantle (tłumaczenia komunikatów .NET/WPF dla pozostałych są zbędne). -->
     <SatelliteResourceLanguages>en;pl;de;fr;es;it;ru</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- Diagnostyka: stosy wyjątków i wpisy dziennika z plikiem i linią względem repozytorium (src/Dismantle/...).
+       PDB jest wbudowany w Dismantle.dll (także w wydaniu), a PathMap usuwa z pliku wykonywalnego lokalne ścieżki
+       (np. C:\Users\<ktoś>\...) - nazwa użytkownika nie trafia do opublikowanych plików. -->
+  <PropertyGroup>
+    <DebugType>embedded</DebugType>
+    <DismantleRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\'))</DismantleRepoRoot>
+    <PathMap>$(DismantleRepoRoot)=/_/</PathMap>
   </PropertyGroup>
 
   <ItemGroup>
@@ -48,5 +60,47 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
   </ItemGroup>
+
+  <!--
+    Dismantle.com: kopia Dismantle.exe z podsystemem konsoli (bajt Subsystem w nagłówku PE: 2 → 3).
+    Ten sam program, ale powłoka czeka na wynik i wypisuje go normalnie: `dismantle status` w terminalu
+    (PATHEXT: .COM przed .EXE). Wzór jak devenv.com obok devenv.exe.
+  -->
+  <UsingTask TaskName="MakeConsoleLauncher" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var bytes = System.IO.File.ReadAllBytes(Source);
+        int pe = System.BitConverter.ToInt32(bytes, 0x3C);
+        if (pe <= 0 || pe + 24 + 70 > bytes.Length || bytes[pe] != (byte)'P' || bytes[pe + 1] != (byte)'E' || bytes[pe + 2] != 0 || bytes[pe + 3] != 0)
+        {
+            Log.LogError("MakeConsoleLauncher: " + Source + " is not a PE file (no PE signature at e_lfanew).");
+            return false;
+        }
+        int subsystem = pe + 24 + 68; // nagłówek opcjonalny zaczyna się 24 bajty za sygnaturą; Subsystem jest na offsecie 68
+        if (bytes[subsystem] != 2 && bytes[subsystem] != 3)
+        {
+            Log.LogError("MakeConsoleLauncher: unexpected subsystem " + bytes[subsystem] + " in " + Source + " (expected 2 = Windows GUI).");
+            return false;
+        }
+        bytes[subsystem] = 3;
+        bytes[subsystem + 1] = 0;
+        System.IO.File.WriteAllBytes(Destination, bytes);
+        Log.LogMessage(Microsoft.Build.Framework.MessageImportance.High, "Console launcher: " + Destination);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="DismantleConsoleLauncherBuild" AfterTargets="Build" Condition="'$(UseAppHost)' != 'false' And Exists('$(OutDir)$(AssemblyName).exe')"
+          Inputs="$(OutDir)$(AssemblyName).exe" Outputs="$(OutDir)$(AssemblyName).com">
+    <MakeConsoleLauncher Source="$(OutDir)$(AssemblyName).exe" Destination="$(OutDir)$(AssemblyName).com" />
+  </Target>
+
+  <Target Name="DismantleConsoleLauncherPublish" AfterTargets="Publish" Condition="'$(UseAppHost)' != 'false' And '$(PublishSingleFile)' != 'true'">
+    <MakeConsoleLauncher Source="$(PublishDir)$(AssemblyName).exe" Destination="$(PublishDir)$(AssemblyName).com" />
+  </Target>
 
 </Project>

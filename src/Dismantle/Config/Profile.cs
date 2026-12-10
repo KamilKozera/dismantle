@@ -44,7 +44,7 @@ public enum MonitorPolicy
 
 public enum RulerSpan
 {
-    /// <summary>Szerokość aktywnego okna (gdy kursor jest poza nim — okna pod kursorem).</summary>
+    /// <summary>Szerokość aktywnego okna (gdy kursor jest poza nim - okna pod kursorem).</summary>
     ActiveWindow,
     /// <summary>Szerokość okna pod kursorem.</summary>
     WindowUnderCursor,
@@ -97,7 +97,7 @@ public sealed class Profile
 
     public void Normalize()
     {
-        Name = string.IsNullOrWhiteSpace(Name) ? "Profil" : Name.Trim();
+        Name = string.IsNullOrWhiteSpace(Name) ? "Profile" : Name.Trim();
         Width = Math.Clamp(Width, 40, 8000);
         Height = Math.Clamp(Height, 16, 8000);
         OffsetX = Math.Clamp(OffsetX, -4000, 4000);

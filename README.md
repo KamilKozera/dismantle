@@ -1,4 +1,5 @@
-# Dismantle
+<p align="center"><img src="docs/images/logo.png" width="88" alt=""></p>
+<h1 align="center">Dismantle</h1>
 
 <p align="center">
   <img src="docs/images/demo-sentence.png" width="760" alt="A web page dimmed by Dismantle, with only the sentence under the mouse left bright">
@@ -23,11 +24,11 @@ a box that follows the pointer, a single table or image, or the window you're wo
 
 It was made for people with ADHD, and it helps anyone who studies, reads long documents or gets lost on busy pages.
 
-- **Works everywhere** — browsers, PDFs, Word, OneNote, Notion, slides, chat apps, scanned documents.
-- **One key** — tap <kbd>Right Ctrl</kbd> to focus, hold it to peek at the whole screen.
-- **Private** — text recognition runs on your computer. No account, no telemetry, no internet needed.
-- **Light** — the overlay is drawn by the graphics card, doesn't block the mouse, and uses no CPU when it's off.
-- **7 languages** — English, Polski, Deutsch, Français, Español, Italiano, Русский.
+- **Works everywhere** - browsers, PDFs, Word, OneNote, Notion, slides, chat apps, scanned documents.
+- **One key** - tap <kbd>Right Ctrl</kbd> to focus, hold it to peek at the whole screen.
+- **Private** - text recognition runs on your computer. No account, no telemetry, no internet needed.
+- **Light** - the overlay is drawn by the graphics card, doesn't block the mouse, and uses no CPU when it's off.
+- **7 languages** - English, Polski, Deutsch, Français, Español, Italiano, Русский.
 
 ## Focus modes
 
@@ -72,9 +73,9 @@ an outline or a glow. The first nine profiles have shortcuts: <kbd>Right Ctrl</k
 
 Download the latest version from the [**Releases**](../../releases/latest) page:
 
-- **`Dismantle-<version>-setup.exe`** — installer (recommended). Installs for the current user without admin rights,
+- **`Dismantle-<version>-setup.exe`** - installer (recommended). Installs for the current user without admin rights,
   adds a Start menu shortcut and, if you want, a desktop shortcut and autostart. Uninstall it from *Windows Settings → Apps*.
-- **`Dismantle-<version>-win-x64-portable.zip`** — portable version: unzip anywhere and run `Dismantle.exe`.
+- **`Dismantle-<version>-win-x64-portable.zip`** - portable version: unzip anywhere and run `Dismantle.exe`.
 
 Both include everything they need; you don't have to install .NET.
 
@@ -150,7 +151,7 @@ Sizes are in logical pixels (at 125% scaling, 100 means 125 screen pixels).
 | `offsetX`, `offsetY` | Shift relative to the pointer | `0`, `-40` |
 | `cornerRadius` | Rounded corners | `18` |
 | `feather` | Soft edge width (0 = sharp) | `28` |
-| `dimColor`, `dimOpacity` | Dim color and strength (0–1) | `"#000000"`, `0.72` |
+| `dimColor`, `dimOpacity` | Dim color and strength (0-1) | `"#000000"`, `0.72` |
 | `borderColor`, `borderWidth`, `borderOpacity` | Outline | `"#5AB4FF"`, `2`, `0.9` |
 | `glow` | Glow around the bright area (0 = none) | `14` |
 | `smoothing` | Motion smoothing in seconds (0 = instant) | `0.07` |
@@ -167,17 +168,24 @@ General fields: `activeProfile`, `language` (`auto`, `en`, `pl`, `de`, `fr`, `es
 <details>
 <summary><b>Command line</b></summary>
 
-| Option | Effect |
-|---|---|
-| `--on` | Start with dimming turned on |
-| `--tour` | Show the quick tour |
-| `--quit` | Ask the running copy to close (used by the installer) |
-| `--ocr-debug X Y FOLDER` | Recognize the screen around a point and save a report with lines, paragraphs and sentences |
-| `--ocr-file IMAGE-OR-FOLDER FOLDER [LANG]` | The same for PNG files, plus preview images of the dimming |
-| `--uia-debug X Y FOLDER` | List the UI Automation elements under a point |
-| `--ui-snapshot FOLDER [LANG] [light\|dark]` | Render the settings window, the tour and the tray menu to PNG files without showing them |
+Every function of Dismantle is also a command, handy for scripts, launchers and AI agents. Use `Dismantle.com`,
+the console version next to `Dismantle.exe` (the installer can add it to PATH as `dismantle`):
 
-Set `DISMANTLE_CONFIG_DIR` to use a separate settings folder, for example when testing.
+```powershell
+dismantle status                  # is it running, which mode and profile
+dismantle on                      # turn dimming on (off, toggle, peek)
+dismantle mode text               # spotlight, ruler, text, element, activeWindow, next
+dismantle profile select 2        # like Right Ctrl + 2
+dismantle profile set opacity 80%
+dismantle config validate         # every problem in config.json with line, column and a fix
+dismantle doctor                  # check OCR languages, GPU, keyboard hook, settings
+dismantle logs tail --level warn  # recent log entries with their source line
+dismantle help                    # all commands; `dismantle commands --json` for tools
+```
+
+Add `--json` for machine-readable output. Exit codes, error codes (`dismantle errors`), logs and the developer mode
+are described in [AGENTS.md](AGENTS.md). Start options: `--on` (dimming on), `--tour` (quick tour).
+`--config-dir FOLDER` (or `DISMANTLE_CONFIG_DIR`) uses a separate settings folder and instance, for example when testing.
 </details>
 
 <details>
@@ -227,7 +235,8 @@ src/Dismantle/
   Element/                      element under the mouse (UI Automation)
   Localization/                 translations (one JSON file per language)
   UI/                           tray menu, on-screen hints, settings window, quick tour, shared styles
-build/                          packaging script, Inno Setup installer, icon generator
+build/                          packaging script, Inno Setup installer
+docs/brand/logo.svg             the logo (the app draws it in UI/IconFactory.cs)
 tests/test-page/                a page with tricky cases for the text mode
 ```
 </details>
@@ -240,9 +249,17 @@ Fixes and new languages are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md)
 ## Privacy
 
 Dismantle doesn't connect to the internet. It reads the screen only while the text mode is on, keeps the result in
-memory, and never saves or sends it anywhere. Settings and the error log stay in `%APPDATA%\Dismantle`.
+memory, and never saves or sends it anywhere. Settings, logs and crash reports stay in `%APPDATA%\Dismantle`.
 
 ## License
 
-[MIT](LICENSE). Dismantle uses [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (MIT) for Direct3D
-and DirectComposition, plus the OCR and UI Automation APIs built into Windows.
+Dismantle is free for personal use and for noncommercial organizations such as schools, charities and public
+institutions, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+**Commercial use** (for example in a company, or by an employee for their work) needs a paid license.
+To get one, open an issue titled "Commercial license" or contact the author through
+[GitHub](https://github.com/KamilKozera).
+
+Dismantle uses [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) for Direct3D and DirectComposition,
+plus the OCR and UI Automation APIs built into Windows. Their licenses are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

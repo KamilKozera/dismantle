@@ -91,7 +91,7 @@ internal sealed class Osd : Form
         Animate();
     }
 
-    /// <summary>Ustaw treść i policz rozmiar (bez pokazywania) — używane też przez diagnostykę --ui-snapshot.</summary>
+    /// <summary>Ustaw treść i policz rozmiar (bez pokazywania) - używane też przez `dismantle ui snapshot`.</summary>
     internal void Prepare(string title, string? subtitle, FocusMode? mode, string? glyph, float scale)
     {
         _title = title;

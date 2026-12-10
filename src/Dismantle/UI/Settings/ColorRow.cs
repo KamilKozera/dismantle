@@ -54,7 +54,7 @@ public sealed class ColorRow : UserControl
         _box.Localized(ToolTipProperty, "color.custom.tip");
         AutomationPropertiesHelper.Label(_box, _label);
 
-        // Nazwy kolorów w podpowiedziach — odśwież po zmianie języka (subskrypcja tylko gdy wiersz jest widoczny).
+        // Nazwy kolorów w podpowiedziach - odśwież po zmianie języka (subskrypcja tylko gdy wiersz jest widoczny).
         Loaded += (_, _) =>
         {
             Loc.Instance.LanguageChanged += UpdateNames;

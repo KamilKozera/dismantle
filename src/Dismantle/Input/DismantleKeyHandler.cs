@@ -1,5 +1,6 @@
 using System.Windows.Forms;
 using Dismantle.Native;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Input;
 
@@ -18,11 +19,11 @@ public enum DismantleAction
 /// <summary>
 /// Obsługa "klawisza Dismantle" (domyślnie prawy Ctrl):
 /// <list type="bullet">
-/// <item>krótkie naciśnięcie (samo) — włącz/wyłącz,</item>
-/// <item>przytrzymanie (samo) — chwilowe odwrócenie stanu (zerknięcie / przyciemnienie na chwilę),</item>
-/// <item>+1…9 — profil; gdy przyciemnienie jest widoczne: +M — tryb, +B — blokada osi, +P — przypięcie,</item>
-/// <item>+kółko myszy — rozmiar (z Shift — szerokość / przyciemnienie),</item>
-/// <item>+przeciąganie lewym przyciskiem — rozciąganie jasnego fragmentu.</item>
+/// <item>krótkie naciśnięcie (samo) - włącz/wyłącz,</item>
+/// <item>przytrzymanie (samo) - chwilowe odwrócenie stanu (zerknięcie / przyciemnienie na chwilę),</item>
+/// <item>+1…9 - profil; gdy przyciemnienie jest widoczne: +M - tryb, +B - blokada osi, +P - przypięcie,</item>
+/// <item>+kółko myszy - rozmiar (z Shift - szerokość / przyciemnienie),</item>
+/// <item>+przeciąganie lewym przyciskiem - rozciąganie jasnego fragmentu.</item>
 /// </list>
 /// Pozostałe kombinacje (np. prawy Ctrl+C) działają normalnie.
 /// Wszystkie zdarzenia są wywoływane w wątku UI, już po powrocie z haka.
@@ -58,7 +59,7 @@ internal sealed class DismantleKeyHandler : IDisposable
         _mouse = new MouseHook(OnMouse);
         _keyboard = new KeyboardHook(OnKeyboard);
 
-        // Hak klawiatury może się chwilowo nie założyć (bezpieczny pulpit UAC, ekran blokady) — ponawiaj co 2 s.
+        // Hak klawiatury może się chwilowo nie założyć (bezpieczny pulpit UAC, ekran blokady) - ponawiaj co 2 s.
         _hookRetry = new System.Windows.Forms.Timer { Interval = 2000 };
         _hookRetry.Tick += (_, _) => InstallKeyboardHook();
         InstallKeyboardHook();
@@ -69,18 +70,36 @@ internal sealed class DismantleKeyHandler : IDisposable
 
     public bool KeyboardHookInstalled => _keyboard.Installed;
 
+    /// <summary>Stan do diagnostyki: haki, klawisz, przytrzymanie, przeciąganie.</summary>
+    public object Stats => new
+    {
+        keyboardHook = _keyboard.Installed,
+        keyboardHookFailures = _hookFailures,
+        lastHookError = _keyboard.LastError == 0 ? null : HResults.Win32(_keyboard.LastError),
+        mouseHook = _mouse.Installed,
+        virtualKey = $"0x{_vk:X2}",
+        holdDelayMs = _holdTimer.Interval,
+        keyDown = _down,
+        holding = _holdActive,
+        dragging = _dragging,
+    };
+
     private void InstallKeyboardHook()
     {
         if (_keyboard.TryInstall())
         {
-            if (_hookFailures > 0) Util.Log.Write($"Keyboard hook installed after {_hookFailures} failed attempt(s).");
+            if (_hookFailures > 0) Log.Info(LogCat.Input, $"Keyboard hook installed after {_hookFailures} failed attempt(s)");
+            else Log.Debug(LogCat.Input, "Keyboard hook installed", new { virtualKey = $"0x{_vk:X2}" });
             _hookFailures = 0;
             _hookRetry.Stop();
             return;
         }
 
         _hookFailures++;
-        Util.Log.Write($"Keyboard hook could not be installed (Windows error {_keyboard.LastError}), attempt {_hookFailures}.");
+        Log.Warn(LogCat.Input,
+            $"Keyboard hook could not be installed ({HResults.Win32(_keyboard.LastError)}); shortcuts are inactive until it succeeds",
+            new { attempt = _hookFailures, retryInMs = _hookRetry.Interval, win32Error = _keyboard.LastError },
+            code: ErrorCodes.KeyboardHookFailed.Id);
         if (_hookFailures == 5) KeyboardHookFailed?.Invoke(_keyboard.LastError);
         _hookRetry.Start();
     }
@@ -134,13 +153,13 @@ internal sealed class DismantleKeyHandler : IDisposable
                     _releaseWatch.Start();
                     _mouse.Install();
                 }
-                // Autopowtarzanie klawisza — ignoruj.
+                // Autopowtarzanie klawisza - ignoruj.
             }
             else if (isUp && _down)
             {
                 Release(allowTap: true);
             }
-            return false; // samego klawisza nie zjadamy — programy widzą normalny Ctrl
+            return false; // samego klawisza nie zjadamy - programy widzą normalny Ctrl
         }
 
         if (isUp && _swallowedKeys.Remove(vk)) return true;
@@ -149,11 +168,11 @@ internal sealed class DismantleKeyHandler : IDisposable
         var action = MapCombo(vk, out int profile);
         _comboUsed = true;
         _holdTimer.Stop();
-        if (action is null) return false; // zwykły skrót (np. Ctrl+C) — przepuść
+        if (action is null) return false; // zwykły skrót (np. Ctrl+C) - przepuść
 
-        // Litery tylko gdy przyciemnienie jest widoczne — inaczej Ctrl+B/P/M działają w programach normalnie.
+        // Litery tylko gdy przyciemnienie jest widoczne - inaczej Ctrl+B/P/M działają w programach normalnie.
         if (action != DismantleAction.Profile && !IsOverlayVisible()) return false;
-        // Strzałki tylko w trybie "tekst pod myszką" — inaczej Ctrl+strzałki działają normalnie (skok o słowo).
+        // Strzałki tylko w trybie "tekst pod myszką" - inaczej Ctrl+strzałki działają normalnie (skok o słowo).
         if (action is DismantleAction.NextText or DismantleAction.PreviousText && !CanNavigateText()) return false;
 
         EndHold();
@@ -229,7 +248,7 @@ internal sealed class DismantleKeyHandler : IDisposable
                 _dragging = false;
                 if (!_down) _mouse.Uninstall();
                 _ui.Post(_ => DragResize?.Invoke(false), null);
-                return true; // zjedz puszczenie — wciśnięcie też zjedliśmy
+                return true; // zjedz puszczenie - wciśnięcie też zjedliśmy
             }
             return false; // ruch myszy przepuszczamy (kursor ma się ruszać)
         }
@@ -264,7 +283,7 @@ internal sealed class DismantleKeyHandler : IDisposable
             case Win32.WM_RBUTTONDOWN:
             case Win32.WM_MBUTTONDOWN:
             case Win32.WM_XBUTTONDOWN:
-                // Ctrl+klik itp. — to nie jest "samo naciśnięcie" klawisza Dismantle.
+                // Ctrl+klik itp. - to nie jest "samo naciśnięcie" klawisza Dismantle.
                 if (!_holdActive)
                 {
                     _comboUsed = true;
@@ -303,41 +322,60 @@ internal sealed class DismantleKeyHandler : IDisposable
         var vk => ((Keys)vk).ToString(),
     };
 
-    public static int ParseKey(string? name)
+    public static int ParseKey(string? name) => TryParseKey(name, out var vk) ? vk : 0xA3;
+
+    /// <summary>Czy nazwa klawisza jest znana (bez cichego zastępowania prawym Ctrl) - do walidacji.</summary>
+    public static bool IsKnownKey(string? name) => !string.IsNullOrWhiteSpace(name) && TryParseKey(name, out _);
+
+    public static bool TryParseKey(string? name, out int vk)
     {
+        vk = 0xA3;
         var n = (name ?? string.Empty).Trim().Replace(" ", "").Replace("_", "").Replace("-", "").ToLowerInvariant();
         switch (n)
         {
             case "":
+                return true;
             case "rightctrl":
             case "rctrl":
             case "rightcontrol":
             case "rcontrol":
             case "rcontrolkey":
-                return 0xA3;
+                vk = 0xA3;
+                return true;
             case "rightshift":
             case "rshift":
             case "rshiftkey":
-                return 0xA1;
+                vk = 0xA1;
+                return true;
             case "apps":
             case "menu":
             case "contextmenu":
-                return 0x5D;
+                vk = 0x5D;
+                return true;
             case "scrolllock":
             case "scroll":
-                return 0x91;
+                vk = 0x91;
+                return true;
             case "pause":
             case "break":
-                return 0x13;
+                vk = 0x13;
+                return true;
             case "insert":
             case "ins":
-                return 0x2D;
+                vk = 0x2D;
+                return true;
         }
         if (n.Length >= 3 && n[0] == 'f' && int.TryParse(n[1..], out var f) && f is >= 13 and <= 24)
-            return 0x7C + (f - 13);
+        {
+            vk = 0x7C + (f - 13);
+            return true;
+        }
         if (Enum.TryParse<Keys>(name, ignoreCase: true, out var key) && (int)key is > 0 and < 256)
-            return (int)key;
-        return 0xA3;
+        {
+            vk = (int)key;
+            return true;
+        }
+        return false;
     }
 
     public void Dispose()

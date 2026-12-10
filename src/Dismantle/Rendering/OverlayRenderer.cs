@@ -10,6 +10,7 @@ using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DirectComposition;
 using Vortice.DXGI;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Rendering;
 
@@ -82,6 +83,17 @@ internal sealed class OverlayRenderer : IDisposable
     private ID3D11Buffer? _constants;
     private bool _targetsReady;
 
+    // Liczniki do `dismantle state` / `dismantle perf`
+    private long _framesPresented;
+    private int _devicesCreated;
+    private int _targetsCreated;
+    private string? _adapterName;
+    private string? _featureLevel;
+    private bool _warp;
+    private volatile bool _shown;
+    private DateTimeOffset? _lastPresent;
+    private double _lastFrameMs;
+
     public OverlayRenderer(FocusController controller, IEnumerable<OverlayWindow> windows)
     {
         _controller = controller;
@@ -90,6 +102,27 @@ internal sealed class OverlayRenderer : IDisposable
 
     /// <summary>Błąd renderowania (np. utrata urządzenia GPU). Wywoływane w wątku renderującym.</summary>
     public event Action<Exception>? Failed;
+
+    /// <summary>Stan renderera do diagnostyki (odczyt z dowolnego wątku - wartości mogą być o klatkę stare).</summary>
+    public object Stats => new
+    {
+        running = _thread is { IsAlive: true },
+        visible = _shown,
+        device = _device is not null,
+        adapter = _adapterName,
+        featureLevel = _featureLevel,
+        softwareRendering = _warp,
+        targetsReady = _targetsReady,
+        monitors = _targets.Count,
+        framesPresented = Interlocked.Read(ref _framesPresented),
+        lastFrameMs = Math.Round(_lastFrameMs, 2),
+        lastPresent = _lastPresent,
+        devicesCreated = _devicesCreated,
+        targetsCreated = _targetsCreated,
+        compositorClock = _useCompositorClock,
+        releaseTargetsAfterMs = ReleaseTargetsAfterMs,
+        releaseDeviceAfterMs = ReleaseDeviceAfterMs,
+    };
 
     public void Start()
     {
@@ -142,17 +175,27 @@ internal sealed class OverlayRenderer : IDisposable
         var result = displayAdapter is not null
             ? D3D11.D3D11CreateDevice(displayAdapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out _device, out _context)
             : D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out _device, out _context);
+        _warp = false;
         if (result.Failure)
         {
             // Awaryjnie: renderowanie programowe (wolniejsze, ale działa bez sterownika GPU).
-            D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out _device, out _context).CheckError();
+            Log.Warn(LogCat.Render, $"Hardware Direct3D 11 device creation failed (HRESULT 0x{(uint)result.Code:X8}); falling back to software rendering (WARP)",
+                new { adapter = displayAdapter?.Description1.Description }, code: ErrorCodes.GpuInitFailed.Id);
+            var warp = D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out _device, out _context);
+            if (warp.Failure)
+                throw Fail.Because(ErrorCodes.GpuInitFailed,
+                    $"Neither a hardware nor a software (WARP) Direct3D 11 device could be created (HRESULT 0x{(uint)warp.Code:X8}).",
+                    data: new { hardwareResult = $"0x{(uint)result.Code:X8}", warpResult = $"0x{(uint)warp.Code:X8}" });
+            _warp = true;
         }
-        if (s_vertexShader is null)
+        using (var dxgi = _device!.QueryInterface<IDXGIDevice>())
+        using (var adapter = dxgi.GetAdapter())
         {
-            using var dxgi = _device!.QueryInterface<IDXGIDevice>();
-            using var adapter = dxgi.GetAdapter();
-            Util.Log.Write($"GPU: {adapter.Description.Description}");
+            _adapterName = adapter.Description.Description;
+            _featureLevel = _device.FeatureLevel.ToString();
         }
+        _devicesCreated++;
+        Log.Info(LogCat.Render, "Direct3D 11 device created", new { adapter = _adapterName, featureLevel = _featureLevel, software = _warp, count = _devicesCreated });
 
         using (var dxgiDevice = _device!.QueryInterface<IDXGIDevice>())
         {
@@ -207,6 +250,8 @@ internal sealed class OverlayRenderer : IDisposable
         }
         _composition!.Commit().CheckError();
         _targetsReady = true;
+        _targetsCreated++;
+        Log.Debug(LogCat.Render, "Swap chains created", new { monitors = _targets.Count, sizes = _targets.Select(t => $"{t.Monitor.Bounds.Width:0}x{t.Monitor.Bounds.Height:0}").ToArray() });
     }
 
     private void ReleaseTargets()
@@ -226,7 +271,11 @@ internal sealed class OverlayRenderer : IDisposable
         if (_targetsReady)
         {
             try { _composition?.Commit(); }
-            catch { /* urządzenie mogło zostać utracone — i tak je zwalniamy */ }
+            catch (Exception ex)
+            {
+                Diag.Expected(ex, LogCat.Render, "DirectComposition commit failed while releasing (the device may be lost)");
+            }
+            Log.Debug(LogCat.Render, "Swap chains released (idle)", new { afterMs = ReleaseTargetsAfterMs });
         }
         _context?.ClearState();
         _context?.Flush();
@@ -235,6 +284,7 @@ internal sealed class OverlayRenderer : IDisposable
 
     private void ReleaseDevice()
     {
+        if (_device is not null) Log.Debug(LogCat.Render, "Direct3D device released (idle)", new { afterMs = ReleaseDeviceAfterMs });
         _constants?.Dispose();
         _ps?.Dispose();
         _vs?.Dispose();
@@ -252,7 +302,7 @@ internal sealed class OverlayRenderer : IDisposable
         _device = null;
     }
 
-    /// <summary>Karta graficzna, do której jest podłączony główny monitor (albo null — wtedy domyślna).</summary>
+    /// <summary>Karta graficzna, do której jest podłączony główny monitor (albo null - wtedy domyślna).</summary>
     private IDXGIAdapter1? FindDisplayAdapter()
     {
         try
@@ -279,8 +329,9 @@ internal sealed class OverlayRenderer : IDisposable
             }
             return fallback;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn(LogCat.Render, "Could not find the GPU that drives the primary monitor; using the default adapter", ex: ex);
             return null;
         }
     }
@@ -331,8 +382,10 @@ internal sealed class OverlayRenderer : IDisposable
             if (_device is null) CreateDevice();
             if (!_targetsReady) CreateTargets();
 
+            long frameStart = Stopwatch.GetTimestamp();
             for (int i = 0; i < _targets.Count; i++)
                 RenderTarget(_targets[i], frame, i);
+            _lastFrameMs = Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds;
 
             if (!shown)
             {
@@ -380,6 +433,8 @@ internal sealed class OverlayRenderer : IDisposable
         ctx.PSSetConstantBuffer(0, _constants);
         ctx.Draw(3, 0);
         t.SwapChain.Present(0, PresentFlags.None).CheckError();
+        Interlocked.Increment(ref _framesPresented);
+        _lastPresent = DateTimeOffset.Now;
     }
 
     private static bool BytesEqual(ref ShaderParams a, ref ShaderParams b) =>
@@ -401,6 +456,7 @@ internal sealed class OverlayRenderer : IDisposable
             catch (EntryPointNotFoundException)
             {
                 _useCompositorClock = false; // Windows 10
+                Log.Info(LogCat.Render, "DCompositionWaitForCompositorClock is not available (Windows 10); pacing frames with DwmFlush");
             }
         }
         if (!_useCompositorClock) Win32.DwmFlush();
@@ -411,9 +467,10 @@ internal sealed class OverlayRenderer : IDisposable
 
     private void ShowAll()
     {
+        _shown = true;
         foreach (var t in _targets)
         {
-            // Asynchronicznie — okna należą do wątku UI.
+            // Asynchronicznie - okna należą do wątku UI.
             Win32.ShowWindowAsync(t.Hwnd, Win32.SW_SHOWNOACTIVATE);
             Win32.SetWindowPos(t.Hwnd, Win32.HWND_TOPMOST, 0, 0, 0, 0,
                 Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER | Win32.SWP_ASYNCWINDOWPOS);
@@ -422,6 +479,7 @@ internal sealed class OverlayRenderer : IDisposable
 
     private void HideAll()
     {
+        _shown = false;
         foreach (var t in _targets) Win32.ShowWindowAsync(t.Hwnd, Win32.SW_HIDE);
     }
 }

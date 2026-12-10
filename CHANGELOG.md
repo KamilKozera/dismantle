@@ -3,7 +3,7 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] — first public release
+## [1.0.0] - first public release
 
 ### Focus modes
 - **Text under mouse**: lights up the line, sentence or paragraph under the pointer, in any app, using the OCR built
@@ -27,6 +27,18 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 - A two-minute quick tour on first start: try the key, see the modes, choose autostart.
 - Windows 11-style tray menu and on-screen hints.
 - Seven languages: English, Polski, Deutsch, Français, Español, Italiano, Русский.
+
+### Command line and diagnostics
+- `dismantle` command line (`Dismantle.com`) covering every function: dimming, modes, profiles, settings, OCR and
+  UI Automation diagnostics, window snapshots, logs, crash reports; `--json` output and stable exit codes.
+- Error catalog (DSMxxxx) with hints; errors and log entries point to the source file and line.
+- Log in text and JSON Lines with levels per category; crash reports with app state and recent log entries.
+- Developer mode with fail-fast, `dismantle doctor` (environment check) and `dismantle selftest`.
+- `config validate` reports every problem in config.json with JSON path, line, column and a fix.
+
+### License
+- Free for personal and noncommercial use under the PolyForm Noncommercial License 1.0.0; commercial use needs a
+  paid license.
 
 ### Under the hood
 - GPU overlay (Direct3D 11 + DirectComposition): click-through, per-monitor DPI, no CPU use while idle.

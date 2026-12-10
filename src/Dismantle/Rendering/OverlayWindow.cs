@@ -44,7 +44,7 @@ internal sealed class OverlayWindow : NativeWindow, IDisposable
                 m.Result = Win32.MA_NOACTIVATE;
                 return;
             case Win32.WM_DPICHANGED:
-                // Okno ma zawsze pokrywać dokładnie swój monitor — nie zmieniaj rozmiaru.
+                // Okno ma zawsze pokrywać dokładnie swój monitor - nie zmieniaj rozmiaru.
                 m.Result = IntPtr.Zero;
                 return;
         }

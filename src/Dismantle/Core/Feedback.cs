@@ -4,7 +4,7 @@ namespace Dismantle.Core;
 
 /// <summary>
 /// Krótka informacja zwrotna do pokazania na ekranie (podpowiedź na dole ekranu):
-/// tytuł, opcjonalny podtytuł i ikona — ikona trybu albo znak z czcionki Segoe Fluent Icons.
+/// tytuł, opcjonalny podtytuł i ikona - ikona trybu albo znak z czcionki Segoe Fluent Icons.
 /// </summary>
 public readonly record struct Feedback(string Title, string? Subtitle = null, FocusMode? Mode = null, string? Glyph = null);
 

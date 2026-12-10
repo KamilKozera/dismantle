@@ -2,6 +2,7 @@ using Dismantle.Core;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Security.Cryptography;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Text;
 
@@ -14,7 +15,7 @@ internal sealed class OcrService
     private readonly OcrEngine? _engine;
 
     /// <param name="preferredLanguage">Tag języka OCR ("pl", "en-US"…) albo null/"auto" = dobierz automatycznie.</param>
-    /// <param name="uiLanguage">Język interfejsu aplikacji — przy "auto" ma pierwszeństwo, jeśli jest zainstalowany w OCR.</param>
+    /// <param name="uiLanguage">Język interfejsu aplikacji - przy "auto" ma pierwszeństwo, jeśli jest zainstalowany w OCR.</param>
     public OcrService(string? preferredLanguage, string? uiLanguage)
     {
         _engine = CreateEngine(preferredLanguage, uiLanguage);
@@ -37,14 +38,16 @@ internal sealed class OcrService
             }
             return OcrEngine.TryCreateFromUserProfileLanguages();
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Error(LogCat.Ocr, "Creating the Windows OCR engine failed", ex,
+                new { preferredLanguage, uiLanguage }, code: ErrorCodes.OcrUnavailable.Id);
             return null;
         }
     }
 
     /// <summary>
-    /// Który zainstalowany język OCR zostanie użyty: wybrany w ustawieniach, a przy "auto" — język
+    /// Który zainstalowany język OCR zostanie użyty: wybrany w ustawieniach, a przy "auto" - język
     /// interfejsu aplikacji, potem pierwszy z języków profilu Windows, potem jakikolwiek.
     /// </summary>
     public static string? ResolveLanguageTag(string? preferredLanguage, string? uiLanguage)
@@ -66,8 +69,9 @@ internal sealed class OcrService
                    ?? Windows.System.UserProfile.GlobalizationPreferences.Languages.Select(Match).FirstOrDefault(t => t is not null)
                    ?? installed[0];
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn(LogCat.Ocr, "Could not resolve the OCR language", new { preferredLanguage, uiLanguage }, ex);
             return null;
         }
     }
@@ -79,8 +83,9 @@ internal sealed class OcrService
         {
             return OcrEngine.AvailableRecognizerLanguages.Select(l => (l.LanguageTag, l.NativeName)).ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn(LogCat.Ocr, "Could not list the installed OCR languages", ex: ex);
             return [];
         }
     }
@@ -92,7 +97,7 @@ internal sealed class OcrService
 
     /// <summary>
     /// Rozpoznaj tekst na zrzucie. Współrzędne wyników są w pikselach ekranu.
-    /// <paramref name="scale"/> = 2 powiększa obraz przed rozpoznaniem — bardzo mała czcionka (ok. 11 px)
+    /// <paramref name="scale"/> = 2 powiększa obraz przed rozpoznaniem - bardzo mała czcionka (ok. 11 px)
     /// jest wtedy czytana prawie bezbłędnie, a przy 1× OCR Windows zwraca głównie śmieci.
     /// </summary>
     public List<OcrLineInfo> Recognize(CapturedImage image, int scale = 1)
@@ -138,7 +143,7 @@ internal sealed class OcrService
         return result;
     }
 
-    /// <summary>Powiększenie BGRA (dwuliniowe, przez GDI+ — szybkie, w kodzie natywnym).</summary>
+    /// <summary>Powiększenie BGRA (dwuliniowe, przez GDI+ - szybkie, w kodzie natywnym).</summary>
     private static byte[] Upscale(byte[] pixels, int w, int h, int scale)
     {
         using var src = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);

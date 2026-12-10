@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Dismantle.Native;
+using Dismantle.Diagnostics;
 
 namespace Dismantle.Input;
 
@@ -25,7 +26,7 @@ internal sealed class KeyboardHook : IDisposable
     public int LastError { get; private set; }
 
     /// <summary>
-    /// Załóż hak. Może się chwilowo nie udać (np. gdy aktywny jest bezpieczny pulpit UAC albo ekran blokady) —
+    /// Załóż hak. Może się chwilowo nie udać (np. gdy aktywny jest bezpieczny pulpit UAC albo ekran blokady) -
     /// wtedy zwraca false, a wywołujący spróbuje ponownie później. Nigdy nie rzuca wyjątku.
     /// </summary>
     public bool TryInstall()
@@ -45,9 +46,12 @@ internal sealed class KeyboardHook : IDisposable
             {
                 if (_handler((int)wParam, data)) return 1;
             }
-            catch
+            catch (Exception ex)
             {
-                // Wyjątek w haku nie może zablokować klawiatury.
+                // Wyjątek w haku nie może zablokować klawiatury: zapisz go, a w trybie ścisłym
+                // wywróć program dopiero po wyjściu z haka (na wątku UI).
+                Diag.Unexpected(ex, LogCat.Input, "handling a keyboard event in the low-level hook",
+                    new { message = $"0x{(int)wParam:X4}", vk = $"0x{data.vkCode:X2}", flags = $"0x{data.flags:X}" }, canThrow: false);
             }
         }
         return Win32.CallNextHookEx(_hook, nCode, wParam, lParam);
@@ -84,6 +88,12 @@ internal sealed class MouseHook : IDisposable
     {
         if (_hook != IntPtr.Zero) return;
         _hook = Win32.SetWindowsHookEx(Win32.WH_MOUSE_LL, _proc, Win32.GetModuleHandle(null), 0);
+        if (_hook == IntPtr.Zero)
+        {
+            int error = Marshal.GetLastWin32Error();
+            Log.Warn(LogCat.Input, $"Mouse hook could not be installed ({HResults.Win32(error)}); wheel and drag shortcuts are inactive",
+                new { win32Error = error }, code: ErrorCodes.MouseHookFailed.Id);
+        }
     }
 
     public void Uninstall()
@@ -102,9 +112,10 @@ internal sealed class MouseHook : IDisposable
             {
                 if (_handler((int)wParam, data)) return 1;
             }
-            catch
+            catch (Exception ex)
             {
-                // Wyjątek w haku nie może zablokować myszy.
+                Diag.Unexpected(ex, LogCat.Input, "handling a mouse event in the low-level hook",
+                    new { message = $"0x{(int)wParam:X4}", x = data.pt.X, y = data.pt.Y }, canThrow: false);
             }
         }
         return Win32.CallNextHookEx(_hook, nCode, wParam, lParam);

@@ -7,7 +7,7 @@ namespace Dismantle.UI;
 
 /// <summary>
 /// WPF w aplikacji WinForms: jeden obiekt Application z motywem Fluent (Windows 11) i wspólnymi stylami.
-/// Tworzony dopiero przy pierwszym otwarciu okna — program czekający w zasobniku nie płaci za WPF.
+/// Tworzony dopiero przy pierwszym otwarciu okna - program czekający w zasobniku nie płaci za WPF.
 /// </summary>
 internal static class WpfHost
 {
@@ -15,6 +15,12 @@ internal static class WpfHost
     {
         if (Application.Current is not null) return;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Wyjątki z okien WPF: tryb ścisły - awaria z raportem; normalnie - raport, wpis w dzienniku i program działa dalej.
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            Program.OnUiException(e.Exception, "UI thread (WPF dispatcher)");
+            e.Handled = true;
+        };
 #pragma warning disable WPF0001 // ThemeMode jest jeszcze oznaczone jako eksperymentalne
         app.ThemeMode = ThemeMode.System;
 #pragma warning restore WPF0001
@@ -22,6 +28,13 @@ internal static class WpfHost
         {
             Source = new Uri("/Dismantle;component/UI/Styles.xaml", UriKind.Relative),
         });
+        Brand.Apply(app);
+        // Zmiana motywu Windows (jasny/ciemny): kolory marki dla nowego motywu.
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color)
+                app.Dispatcher.BeginInvoke(() => Brand.Apply(app));
+        };
     }
 
     /// <summary>Styl ze wspólnego słownika (Styles.xaml).</summary>
@@ -30,7 +43,7 @@ internal static class WpfHost
     /// <summary>Zasób motywu (np. pędzel "TextFillColorSecondaryBrush").</summary>
     public static object Resource(string key) => Application.Current.FindResource(key);
 
-    /// <summary>Powiąż tekst z tłumaczeniem — zmieni się sam po zmianie języka.</summary>
+    /// <summary>Powiąż tekst z tłumaczeniem - zmieni się sam po zmianie języka.</summary>
     public static T Localized<T>(this T element, DependencyProperty property, string key) where T : FrameworkElement
     {
         element.SetBinding(property, new Binding($"[{key}]") { Source = Loc.Instance, Mode = BindingMode.OneWay });

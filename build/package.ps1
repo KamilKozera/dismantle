@@ -43,17 +43,20 @@ if (Test-Path $artifacts) { throw "Cannot delete $artifacts - close programs tha
 New-Item -ItemType Directory -Force $artifacts | Out-Null
 
 # 1. Self-contained folder (.NET inside, no installation needed on the target PC)
+# The PDB stays embedded in Dismantle.dll (DebugType=embedded in the project): crash reports and logs then
+# show file:line. PathMap in the project keeps local paths out of it. The commit id goes into the version
+# (1.0.0+abc1234) so crash reports name the exact source.
 dotnet publish $project -c Release -r $Runtime --self-contained true `
-    -p:DebugType=none `
-    -p:IncludeSourceRevisionInInformationalVersion=false `
     -p:Version=$Version `
     -o $publish
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 $exe = Join-Path $publish 'Dismantle.exe'
 if (-not (Test-Path $exe)) { throw "Missing $exe after publishing" }
+if (-not (Test-Path (Join-Path $publish 'Dismantle.com'))) { throw "Missing the console launcher Dismantle.com after publishing (target DismantleConsoleLauncherPublish)" }
 Copy-Item (Join-Path $root 'README.md') $publish
-if (Test-Path (Join-Path $root 'LICENSE')) { Copy-Item (Join-Path $root 'LICENSE') (Join-Path $publish 'LICENSE.txt') }
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $publish 'LICENSE.txt')
+Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $publish
 
 # 2. Portable version (zip with a Dismantle folder inside)
 $zip = Join-Path $artifacts "Dismantle-$Version-$Runtime-portable.zip"

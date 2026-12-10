@@ -68,14 +68,14 @@ internal sealed class TextSnapshot
     public required ulong[] Tiles { get; init; }
 }
 
-/// <summary>Zaznaczony fragment tekstu: prostokąty do rozjaśnienia (1–3).</summary>
+/// <summary>Zaznaczony fragment tekstu: prostokąty do rozjaśnienia (1-3).</summary>
 internal sealed class TextSelection
 {
     public required TextUnit Unit { get; init; }
     public required List<RectD> Rects { get; init; }
     public required RectD Bounds { get; init; }
     public required double LineHeight { get; init; }
-    /// <summary>Punkt wewnątrz fragmentu — do odnalezienia go po ponownym OCR.</summary>
+    /// <summary>Punkt wewnątrz fragmentu - do odnalezienia go po ponownym OCR.</summary>
     public required double AnchorX { get; init; }
     public required double AnchorY { get; init; }
     public string Text { get; init; } = string.Empty;
@@ -91,13 +91,13 @@ internal sealed class TextSelection
 
 /// <summary>
 /// Zamienia surowe linie z OCR na akapity i zdania oraz wybiera fragment pod kursorem.
-/// Wszystko na heurystykach odległości — bez wiedzy o tym, jaki program wyświetla tekst.
+/// Wszystko na heurystykach odległości - bez wiedzy o tym, jaki program wyświetla tekst.
 /// </summary>
 internal static class TextLayout
 {
     /// <summary>
-    /// Skróty, po których zdanie (prawie) nigdy się nie kończy — tytuły, "np.", "tzw.", odwołania przed numerem.
-    /// Skróty typu "itd.", "itp.", "r." mogą kończyć zdanie, więc ich tu nie ma — o końcu decyduje wtedy wielka litera dalej.
+    /// Skróty, po których zdanie (prawie) nigdy się nie kończy - tytuły, "np.", "tzw.", odwołania przed numerem.
+    /// Skróty typu "itd.", "itp.", "r." mogą kończyć zdanie, więc ich tu nie ma - o końcu decyduje wtedy wielka litera dalej.
     /// </summary>
     private static readonly HashSet<string> NeverEndAbbreviations = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -137,7 +137,7 @@ internal static class TextLayout
         int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
         void Union(int a, int b) => parent[Find(a)] = Find(b);
 
-        // Lewy brzeg całego wiersza (OCR potrafi podzielić wiersz na kawałki) — do wykrywania wcięć akapitów.
+        // Lewy brzeg całego wiersza (OCR potrafi podzielić wiersz na kawałki) - do wykrywania wcięć akapitów.
         var rowLeft = new double[lines.Count];
         for (int i = 0; i < lines.Count; i++)
         {
@@ -167,7 +167,7 @@ internal static class TextLayout
                 double vOverlap = Math.Min(a.Rect.Bottom, b.Rect.Bottom) - Math.Max(a.Rect.Top, b.Rect.Top);
                 if (vOverlap > 0.5 * hMin)
                 {
-                    // Ten sam wiersz, OCR rozdzielił go na kawałki — połącz, jeśli przerwa jest mała.
+                    // Ten sam wiersz, OCR rozdzielił go na kawałki - połącz, jeśli przerwa jest mała.
                     double hGap = Math.Max(a.Rect.Left, b.Rect.Left) - Math.Min(a.Rect.Right, b.Rect.Right);
                     if (hGap < 1.5 * h) Union(i, j);
                     continue;
@@ -177,7 +177,7 @@ internal static class TextLayout
                 double gap = lower.Rect.Top - upper.Rect.Bottom;
                 // Górna linia wyraźnie wyższa od dolnej = nagłówek nad tekstem: odstęp mierz wysokością
                 // dolnej linii, żeby nagłówek nie „przykleił się” do akapitu albo listy pod nim.
-                // (Linia bez ogonków liter jest niższa, nie wyższa — tej reguły nie uruchamia.)
+                // (Linia bez ogonków liter jest niższa, nie wyższa - tej reguły nie uruchamia.)
                 bool headingAbove = upper.Height > 1.3 * lower.Height;
                 double maxGap = headingAbove ? 0.85 * lower.Height : 0.85 * h;
                 if (gap < -0.3 * hMin || gap > maxGap) continue;
@@ -210,7 +210,7 @@ internal static class TextLayout
 
         foreach (var p in paragraphs)
         {
-            // Punkty listy z kropką "•" — OCR zwykle nie rozpoznaje samej kropki, więc szukamy jej w pikselach.
+            // Punkty listy z kropką "•" - OCR zwykle nie rozpoznaje samej kropki, więc szukamy jej w pikselach.
             var bullet = new bool[p.Rows.Count];
             if (image is not null)
                 for (int r = 1; r < p.Rows.Count; r++)
@@ -222,7 +222,7 @@ internal static class TextLayout
     }
 
     /// <summary>
-    /// Czy dolny wiersz zaczyna nowy akapit wcięciem: jest przesunięty w prawo o 1–5 wysokości linii
+    /// Czy dolny wiersz zaczyna nowy akapit wcięciem: jest przesunięty w prawo o 1-5 wysokości linii
     /// względem górnego, a następny wiersz wraca do lewego brzegu (wcięty jest tylko pierwszy wiersz).
     /// Punkty listy z wiszącym wcięciem (wszystkie wiersze wcięte) nie spełniają tego warunku.
     /// </summary>
@@ -411,7 +411,7 @@ internal static class TextLayout
         var bounds = TextParagraph.Union(rows);
         var first = p.Words[start].Rect;
 
-        // Margines boczny na granicy z sąsiednim zdaniem w tym samym wierszu — najwyżej pół odstępu
+        // Margines boczny na granicy z sąsiednim zdaniem w tym samym wierszu - najwyżej pół odstępu
         // między słowami, żeby jasne pole nie wchodziło na słowa poprzedniego / następnego zdania.
         double leftPad = pad, rightPad = pad;
         if (start > 0 && p.WordRow[start - 1] == p.WordRow[start])
@@ -452,7 +452,7 @@ internal static class TextLayout
     /// <summary>
     /// Na których słowach akapitu kończą się zdania. Trzy sygnały:
     /// <list type="number">
-    /// <item>interpunkcja (. ! ? …) — z wyjątkami: skróty, inicjały, numery, mała litera albo cyfra dalej;</item>
+    /// <item>interpunkcja (. ! ? …) - z wyjątkami: skróty, inicjały, numery, mała litera albo cyfra dalej;</item>
     /// <item>następny wiersz to punkt listy ("•", "1.", "a)");</item>
     /// <item>twarde złamanie wiersza: pierwsze słowo następnego wiersza zmieściłoby się jeszcze w tym wierszu,
     ///       więc tekst nie został zawinięty, tylko tu się skończył (nagłówek, punkt listy bez kropki).</item>
@@ -499,7 +499,7 @@ internal static class TextLayout
         if (c is not ('.' or '!' or '?' or '…')) return false;
 
         var nextCore = next?.TrimStart(Openers) ?? string.Empty;
-        if (nextCore.Length > 0 && char.IsLower(nextCore[0])) return false; // dalej mała litera — to nie koniec zdania
+        if (nextCore.Length > 0 && char.IsLower(nextCore[0])) return false; // dalej mała litera - to nie koniec zdania
 
         if (c == '.')
         {
@@ -509,11 +509,11 @@ internal static class TextLayout
             {
                 if (NeverEndAbbreviations.Contains(core)) return false;
                 // Pojedyncza litera z kropką to inicjał ("J. Kowalski") albo kawałek skrótu
-                // pisanego ze spacjami ("z. B.", "d. h.", "т. е.") — nie koniec zdania.
+                // pisanego ze spacjami ("z. B.", "d. h.", "т. е.") - nie koniec zdania.
                 if (core.Length == 1 && char.IsLetter(raw[0])) return false;
-                if (firstInRow && IsEnumerator(core)) return false;           // "1." na początku wiersza — numer punktu
+                if (firstInRow && IsEnumerator(core)) return false;           // "1." na początku wiersza - numer punktu
             }
-            if (nextCore.Length > 0 && char.IsDigit(nextCore[0])) return false; // "s. 15", "rozdz. 4" — dalej liczba
+            if (nextCore.Length > 0 && char.IsDigit(nextCore[0])) return false; // "s. 15", "rozdz. 4" - dalej liczba
         }
         return true;
     }
@@ -524,7 +524,7 @@ internal static class TextLayout
     private static bool IsListMarker(string word)
     {
         var w = word.Trim();
-        if (w is "•" or "·" or "◦" or "▪" or "▫" or "●" or "○" or "‣" or "■" or "□" or "-" or "–" or "*" or "✓" or "✔" or "→" or "»")
+        if (w is "•" or "·" or "◦" or "▪" or "▫" or "●" or "○" or "‣" or "■" or "□" or "-" or "-" or "*" or "✓" or "✔" or "→" or "»")
             return true;
         if (w.Length is >= 2 and <= 4 && (w[^1] == '.' || w[^1] == ')'))
         {
@@ -535,7 +535,7 @@ internal static class TextLayout
     }
 
     /// <summary>
-    /// Czy tuż na lewo od wiersza jest mała, zwarta plamka (kropka "•", kwadracik, kreska) — znak punktu listy.
+    /// Czy tuż na lewo od wiersza jest mała, zwarta plamka (kropka "•", kwadracik, kreska) - znak punktu listy.
     /// Tło to najczęstsza jasność w badanym obszarze; "tusz" to piksele wyraźnie od niego różne.
     /// </summary>
     private static bool HasBulletLeftOf(CapturedImage img, RectD row, double h)
