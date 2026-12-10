@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
+and version numbers follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] — first public release
+
+### Focus modes
+- **Text under mouse**: lights up the line, sentence or paragraph under the pointer, in any app, using the OCR built
+  into Windows. <kbd>Right Ctrl</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> steps through the text without touching the mouse.
+- **Element under mouse**: a paragraph, image, table, cell, list item or button, using UI Automation. The wheel picks
+  a bigger or smaller element.
+- **Spotlight**, **reading ruler** and **active window** modes.
+- Profiles with their own look (dim color and strength, rounded corners, soft edge, outline, glow) and shortcuts
+  <kbd>Right Ctrl</kbd> + <kbd>1</kbd>…<kbd>9</kbd>.
+
+### Text recognition
+- Sentence endings understand abbreviations in English, Polish, German, French, Spanish, Italian and Russian,
+  as well as initials, numbers, ellipses, quotes and list items.
+- Paragraphs are separated by spacing, first-line indents and headings.
+- Very small text is recognized again at 2× zoom for much better accuracy.
+- OCR runs only when needed (new area, scrolling, changed text) to keep CPU use low.
+
+### Interface
+- Settings window in the Windows 11 style, light or dark, with a live preview that uses the same math as the overlay,
+  and a layout that adapts to narrow windows.
+- A two-minute quick tour on first start: try the key, see the modes, choose autostart.
+- Windows 11-style tray menu and on-screen hints.
+- Seven languages: English, Polski, Deutsch, Français, Español, Italiano, Русский.
+
+### Under the hood
+- GPU overlay (Direct3D 11 + DirectComposition): click-through, per-monitor DPI, no CPU use while idle.
+- Resources are created on demand and released when unused; about 10 MB of RAM while waiting in the tray.
+- Installer (per user, no admin rights) and a portable zip; the installer can close a running copy cleanly.

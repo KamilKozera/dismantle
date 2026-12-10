@@ -1,19 +1,32 @@
+using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Native;
 
 namespace Dismantle.UI;
 
 /// <summary>
-/// Mała podpowiedź na dole ekranu (np. "Tryb: Linijka"), która sama znika.
-/// Nie zabiera fokusu i nie przyjmuje kliknięć.
+/// Krótka podpowiedź na dole ekranu (np. „Linijka” + „Profil 2”), w stylu systemowych podpowiedzi
+/// Windows 11 (jak przy zmianie głośności): zaokrąglona, w kolorach motywu, z ikoną trybu.
+/// Nie zabiera fokusu, nie przyjmuje kliknięć i nie trafia do zrzutów ekranu.
 /// </summary>
 internal sealed class Osd : Form
 {
-    private readonly System.Windows.Forms.Timer _hideTimer = new() { Interval = 1300 };
-    private readonly System.Windows.Forms.Timer _fadeTimer = new() { Interval = 16 };
-    private string _text = string.Empty;
+    private const int EnterMs = 140;
+    private const int HoldMs = 1300;
+    private const int ExitMs = 220;
+
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
+    private readonly Stopwatch _clock = new();
+    private string _title = string.Empty;
+    private string? _subtitle;
+    private FocusMode? _mode;
+    private string? _glyph;
+    private Point _target;
+    private float _scale = 1;
 
     public Osd()
     {
@@ -21,27 +34,10 @@ internal sealed class Osd : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
-        BackColor = Color.FromArgb(28, 30, 36);
-        ForeColor = Color.White;
-        Font = new Font("Segoe UI", 13f, FontStyle.Regular, GraphicsUnit.Point);
         Opacity = 0;
         DoubleBuffered = true;
-        AutoScaleMode = AutoScaleMode.Dpi;
-
-        _hideTimer.Tick += (_, _) =>
-        {
-            _hideTimer.Stop();
-            _fadeTimer.Start();
-        };
-        _fadeTimer.Tick += (_, _) =>
-        {
-            Opacity = Math.Max(0, Opacity - 0.08);
-            if (Opacity <= 0)
-            {
-                _fadeTimer.Stop();
-                Hide();
-            }
-        };
+        AutoScaleMode = AutoScaleMode.None;
+        _timer.Tick += (_, _) => Animate();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -74,52 +70,117 @@ internal sealed class Osd : Form
         base.WndProc(ref m);
     }
 
-    public void ShowMessage(string text)
+    /// <summary>Pokaż podpowiedź. <paramref name="mode"/> albo <paramref name="glyph"/> wybiera ikonę.</summary>
+    public void ShowMessage(string title, string? subtitle = null, FocusMode? mode = null, string? glyph = null)
     {
-        _text = text;
-        _fadeTimer.Stop();
-        _hideTimer.Stop();
-
-        // Monitor z kursorem
         Win32.GetCursorPos(out var cursor);
         var monitors = Monitors.GetAll();
         if (monitors.Count == 0) return;
         var mon = Monitors.FromPoint(monitors, cursor.X, cursor.Y);
-        double s = mon.Scale;
-
-        using (var g = CreateGraphics())
-        {
-            var size = TextRenderer.MeasureText(g, _text, Font);
-            int padX = (int)(22 * s), padY = (int)(12 * s);
-            Width = size.Width + 2 * padX;
-            Height = size.Height + 2 * padY;
-        }
+        Prepare(title, subtitle, mode, glyph, (float)mon.Scale);
 
         var work = mon.WorkArea;
-        Left = (int)(work.CenterX - Width / 2.0);
-        Top = (int)(work.Bottom - Height - 56 * s);
+        _target = new Point((int)(work.CenterX - Width / 2.0), (int)(work.Bottom - Height - 28 * _scale));
+        Location = new Point(_target.X, _target.Y + (int)(8 * _scale));
 
         if (!Visible) Show();
         Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-        Opacity = 0.94;
         Invalidate();
-        _hideTimer.Start();
+        _clock.Restart();
+        _timer.Start();
+        Animate();
+    }
+
+    /// <summary>Ustaw treść i policz rozmiar (bez pokazywania) — używane też przez diagnostykę --ui-snapshot.</summary>
+    internal void Prepare(string title, string? subtitle, FocusMode? mode, string? glyph, float scale)
+    {
+        _title = title;
+        _subtitle = string.IsNullOrWhiteSpace(subtitle) ? null : subtitle;
+        _mode = mode;
+        _glyph = glyph;
+        _scale = scale;
+        BackColor = Theme.IsDark ? Color.FromArgb(255, 43, 43, 43) : Color.FromArgb(255, 249, 249, 249);
+
+        using var g = CreateGraphics();
+        using var titleFont = TitleFont();
+        using var subFont = SubtitleFont();
+        var t = TextRenderer.MeasureText(g, _title, titleFont, Size.Empty, TextFormatFlags.NoPadding);
+        var s = _subtitle is null ? Size.Empty : TextRenderer.MeasureText(g, _subtitle, subFont, Size.Empty, TextFormatFlags.NoPadding);
+        bool hasIcon = _mode is not null || _glyph is not null;
+        int pad = (int)(16 * _scale), gap = (int)(12 * _scale), icon = hasIcon ? (int)(22 * _scale) : 0;
+        int textW = Math.Max(t.Width, s.Width);
+        int textH = t.Height + (_subtitle is null ? 0 : (int)(2 * _scale) + s.Height);
+        Width = pad + icon + (hasIcon ? gap : 0) + textW + pad + (int)(4 * _scale);
+        Height = Math.Max(textH, icon) + (int)(2 * 13 * _scale);
+    }
+
+    // Rozmiary w pikselach monitora (DIP × skala), niezależnie od DPI, z jakim powstało okno.
+    private Font TitleFont() => new(Theme.TextFontName, 14.5f * _scale, FontStyle.Bold, GraphicsUnit.Pixel);
+    private Font SubtitleFont() => new(Theme.TextFontName, 12f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+    private void Animate()
+    {
+        double t = _clock.Elapsed.TotalMilliseconds;
+        if (t < EnterMs)
+        {
+            double p = 1 - Math.Pow(1 - t / EnterMs, 3);
+            Opacity = 0.98 * p;
+            Location = new Point(_target.X, _target.Y + (int)((1 - p) * 8 * _scale));
+        }
+        else if (t < EnterMs + HoldMs)
+        {
+            if (Opacity < 0.98) Opacity = 0.98;
+            if (Location != _target) Location = _target;
+        }
+        else if (t < EnterMs + HoldMs + ExitMs)
+        {
+            double p = (t - EnterMs - HoldMs) / ExitMs;
+            Opacity = 0.98 * (1 - p * p);
+        }
+        else
+        {
+            _timer.Stop();
+            Opacity = 0;
+            Hide();
+        }
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e);
-        TextRenderer.DrawText(e.Graphics, _text, Font, ClientRectangle, ForeColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        int pad = (int)(16 * _scale), gap = (int)(12 * _scale);
+        bool hasIcon = _mode is not null || _glyph is not null;
+        int icon = hasIcon ? (int)(22 * _scale) : 0;
+        float x = pad;
+
+        if (hasIcon)
+        {
+            var iconRect = new RectangleF(x, (Height - icon) / 2f, icon, icon);
+            if (_mode is { } mode) ModeIcons.Draw(g, mode, iconRect, Theme.Accent);
+            else
+            {
+                using var iconFont = new Font(Theme.IconFontName, 18f * _scale, FontStyle.Regular, GraphicsUnit.Pixel);
+                TextRenderer.DrawText(g, _glyph, iconFont, Rectangle.Round(iconRect), Theme.Accent,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            }
+            x += icon + gap;
+        }
+
+        using var titleFont = TitleFont();
+        using var subFont = SubtitleFont();
+        var t = TextRenderer.MeasureText(g, _title, titleFont, Size.Empty, TextFormatFlags.NoPadding);
+        var s = _subtitle is null ? Size.Empty : TextRenderer.MeasureText(g, _subtitle, subFont, Size.Empty, TextFormatFlags.NoPadding);
+        int textH = t.Height + (_subtitle is null ? 0 : (int)(2 * _scale) + s.Height);
+        int y = (Height - textH) / 2;
+        TextRenderer.DrawText(g, _title, titleFont, new Point((int)x, y), Theme.Text, TextFormatFlags.NoPadding);
+        if (_subtitle is not null)
+            TextRenderer.DrawText(g, _subtitle, subFont, new Point((int)x, y + t.Height + (int)(2 * _scale)), Theme.TextSecondary, TextFormatFlags.NoPadding);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _hideTimer.Dispose();
-            _fadeTimer.Dispose();
-        }
+        if (disposing) _timer.Dispose();
         base.Dispose(disposing);
     }
 }

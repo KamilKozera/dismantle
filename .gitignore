@@ -481,8 +481,8 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 
-# Gotowe pliki do uruchomienia
+# Local build output (dotnet publish -o dist)
 dist/
 
-# Paczki do rozes³ania (build/package.ps1)
+# Release packages (build/package.ps1)
 artifacts/

@@ -4,9 +4,12 @@ namespace Dismantle;
 
 internal static class Program
 {
-    private const string MutexName = @"Local\Dismantle-7f3c2a1e-single-instance";
-    private const string ShowSettingsEventName = @"Local\Dismantle-7f3c2a1e-show-settings";
-    private const string QuitEventName = @"Local\Dismantle-7f3c2a1e-quit";
+    // Te same nazwy zna instalator (build/installer.iss). Instancja z własnym folderem ustawień
+    // (DISMANTLE_CONFIG_DIR, testy) dostaje osobne nazwy, żeby nie rozmawiać z prawdziwą kopią.
+    private static readonly string Suffix = Util.AppPaths.IsDefault ? "" : "-" + StableHash(Util.AppPaths.Directory.ToLowerInvariant());
+    private static readonly string MutexName = @"Local\Dismantle-7f3c2a1e-single-instance" + Suffix;
+    private static readonly string ShowSettingsEventName = @"Local\Dismantle-7f3c2a1e-show-settings" + Suffix;
+    private static readonly string QuitEventName = @"Local\Dismantle-7f3c2a1e-quit" + Suffix;
 
     [STAThread]
     private static void Main(string[] args)
@@ -24,9 +27,10 @@ internal static class Program
         {
             // Zamiast okna awarii Windows: wpis w dzienniku i czytelny komunikat.
             Util.Log.Write($"Fatal: {ex}");
-            MessageBox.Show(
-                $"Dismantle could not start and has been closed.\n\n{ex.GetType().Name}: {ex.Message}\n\nDetails: %APPDATA%\\Dismantle\\dismantle.log",
-                "Dismantle", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string message;
+            try { message = Localization.Loc.T("fatal.message", $"{ex.GetType().Name}: {ex.Message}", Util.AppPaths.LogFile); }
+            catch { message = $"Dismantle could not start.\n\n{ex.GetType().Name}: {ex.Message}"; }
+            MessageBox.Show(message, "Dismantle", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Environment.ExitCode = 1;
         }
     }
@@ -38,9 +42,20 @@ internal static class Program
             Text.OcrDiagnostics.Run(args);
             return;
         }
+        if (args.Length >= 3 && args[0] == "--ocr-file")
+        {
+            Text.OcrDiagnostics.RunFile(args);
+            return;
+        }
         if (args.Length >= 3 && args[0] == "--uia-debug")
         {
             Element.ElementDiagnostics.Run(args);
+            return;
+        }
+        if (args.Length >= 2 && args[0] == "--ui-snapshot")
+        {
+            // Diagnostyka: okna ustawień i samouczka wyrenderowane do plików PNG (bez pokazywania na ekranie).
+            UI.UiSnapshot.Run(args);
             return;
         }
 
@@ -67,7 +82,20 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         bool startEnabled = args.Any(a => a.Equals("--on", StringComparison.OrdinalIgnoreCase));
-        Application.Run(new DismantleApp(startEnabled, showSettings, quitSignal));
+        bool showTour = args.Any(a => a.Equals("--tour", StringComparison.OrdinalIgnoreCase));
+        Application.Run(new DismantleApp(startEnabled, showTour, showSettings, quitSignal));
+    }
+
+    /// <summary>Skrót FNV-1a — taki sam w każdym procesie (string.GetHashCode jest losowany per proces).</summary>
+    private static string StableHash(string text)
+    {
+        uint hash = 2166136261;
+        foreach (char c in text)
+        {
+            hash ^= c;
+            hash *= 16777619;
+        }
+        return hash.ToString("x8");
     }
 
     private static void Signal(string name)

@@ -277,12 +277,12 @@ internal sealed class DismantleKeyHandler : IDisposable
 
     // ---------------- Nazwy klawiszy ----------------
 
-    /// <summary>Klawisze, które można wybrać w ustawieniach: (wartość w config.json, nazwa wyświetlana).</summary>
-    public static readonly (string Value, string Display)[] SupportedKeys =
+    /// <summary>Klawisze, które można wybrać w ustawieniach: (wartość w config.json, nazwa w bieżącym języku).</summary>
+    public static IReadOnlyList<(string Value, string Display)> SupportedKeys =>
     [
-        ("RightCtrl", "Prawy Ctrl"),
-        ("RightShift", "Prawy Shift"),
-        ("Apps", "Menu (klawisz kontekstowy)"),
+        ("RightCtrl", Localization.Loc.T("key.rightCtrl")),
+        ("RightShift", Localization.Loc.T("key.rightShift")),
+        ("Apps", Localization.Loc.T("key.apps")),
         ("ScrollLock", "Scroll Lock"),
         ("Pause", "Pause / Break"),
         ("Insert", "Insert"),
@@ -290,11 +290,12 @@ internal sealed class DismantleKeyHandler : IDisposable
         ("F17", "F17"), ("F18", "F18"), ("F19", "F19"), ("F20", "F20"),
     ];
 
+    /// <summary>Krótka nazwa klawisza do podpowiedzi i skrótów (np. „Prawy Ctrl”).</summary>
     public static string KeyDisplayName(string keyName) => ParseKey(keyName) switch
     {
-        0xA3 => "Prawy Ctrl",
-        0xA1 => "Prawy Shift",
-        0x5D => "Menu",
+        0xA3 => Localization.Loc.T("key.rightCtrl"),
+        0xA1 => Localization.Loc.T("key.rightShift"),
+        0x5D => Localization.Loc.T("key.menu"),
         0x91 => "Scroll Lock",
         0x13 => "Pause",
         0x2D => "Insert",

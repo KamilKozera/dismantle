@@ -38,11 +38,21 @@ internal struct ShaderParams
 /// <summary>
 /// Wątek renderujący: co klatkę pyta FocusController o stan i, jeśli coś się zmieniło,
 /// rysuje shaderem przyciemnienie na każdym monitorze (Direct3D 11 + DirectComposition).
-/// Gdy Dismantle jest wyłączony, wątek śpi i nie zużywa procesora.
+/// <para>
+/// Oszczędzanie zasobów: urządzenie GPU powstaje dopiero przy pierwszym włączeniu przyciemnienia.
+/// Gdy przyciemnienie jest wyłączone, wątek śpi (0% CPU); po 20 s zwalnia bufory ekranu
+/// (ok. 15 MB na każdy monitor 1440p), a po 3 min także urządzenie GPU. Ponowne włączenie
+/// odtwarza je w ułamku sekundy (skompilowany shader zostaje w pamięci).
+/// </para>
 /// </summary>
 internal sealed class OverlayRenderer : IDisposable
 {
     private const int MaxHoles = 8;
+    private const int ReleaseTargetsAfterMs = 20_000;
+    private const int ReleaseDeviceAfterMs = 180_000;
+
+    private static byte[]? s_vertexShader;
+    private static byte[]? s_pixelShader;
 
     private sealed class Target
     {
@@ -70,6 +80,7 @@ internal sealed class OverlayRenderer : IDisposable
     private ID3D11VertexShader? _vs;
     private ID3D11PixelShader? _ps;
     private ID3D11Buffer? _constants;
+    private bool _targetsReady;
 
     public OverlayRenderer(FocusController controller, IEnumerable<OverlayWindow> windows)
     {
@@ -105,7 +116,6 @@ internal sealed class OverlayRenderer : IDisposable
     {
         try
         {
-            Initialize();
             Loop();
         }
         catch (Exception ex)
@@ -115,20 +125,33 @@ internal sealed class OverlayRenderer : IDisposable
         finally
         {
             HideAll();
-            Cleanup();
+            ReleaseTargets();
+            ReleaseDevice();
         }
     }
 
-    // ---------------- Inicjalizacja ----------------
+    // ---------------- Urządzenie GPU i bufory ekranu (tworzone na żądanie) ----------------
 
-    private void Initialize()
+    private void CreateDevice()
     {
         FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0];
-        var result = D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out _device, out _context);
+
+        // Rysuj na karcie, do której podłączony jest monitor (w laptopach z dwiema kartami zwykle zintegrowana).
+        // Rysowanie na drugiej karcie wymagałoby kopiowania obrazu między kartami i budziłoby ją bez potrzeby.
+        using var displayAdapter = FindDisplayAdapter();
+        var result = displayAdapter is not null
+            ? D3D11.D3D11CreateDevice(displayAdapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out _device, out _context)
+            : D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out _device, out _context);
         if (result.Failure)
         {
             // Awaryjnie: renderowanie programowe (wolniejsze, ale działa bez sterownika GPU).
             D3D11.D3D11CreateDevice(IntPtr.Zero, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out _device, out _context).CheckError();
+        }
+        if (s_vertexShader is null)
+        {
+            using var dxgi = _device!.QueryInterface<IDXGIDevice>();
+            using var adapter = dxgi.GetAdapter();
+            Util.Log.Write($"GPU: {adapter.Description.Description}");
         }
 
         using (var dxgiDevice = _device!.QueryInterface<IDXGIDevice>())
@@ -138,15 +161,21 @@ internal sealed class OverlayRenderer : IDisposable
             _composition = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
         }
 
-        var source = LoadShaderSource();
-        var vsCode = Compiler.Compile(source, "VSMain", "Overlay.hlsl", "vs_4_0", ShaderFlags.OptimizationLevel3);
-        var psCode = Compiler.Compile(source, "PSMain", "Overlay.hlsl", "ps_4_0", ShaderFlags.OptimizationLevel3);
-        _vs = _device.CreateVertexShader(vsCode.Span);
-        _ps = _device.CreatePixelShader(psCode.Span);
+        if (s_vertexShader is null || s_pixelShader is null)
+        {
+            var source = LoadShaderSource();
+            s_vertexShader = Compiler.Compile(source, "VSMain", "Overlay.hlsl", "vs_4_0", ShaderFlags.OptimizationLevel3).ToArray();
+            s_pixelShader = Compiler.Compile(source, "PSMain", "Overlay.hlsl", "ps_4_0", ShaderFlags.OptimizationLevel3).ToArray();
+        }
+        _vs = _device.CreateVertexShader(s_vertexShader);
+        _ps = _device.CreatePixelShader(s_pixelShader);
 
         var cbDesc = new BufferDescription((uint)Unsafe.SizeOf<ShaderParams>(), BindFlags.ConstantBuffer, ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.None, 0);
         _constants = _device.CreateBuffer(in cbDesc);
+    }
 
+    private void CreateTargets()
+    {
         foreach (var t in _targets)
         {
             int w = (int)t.Monitor.Bounds.Width, h = (int)t.Monitor.Bounds.Height;
@@ -166,22 +195,100 @@ internal sealed class OverlayRenderer : IDisposable
                 AlphaMode = AlphaMode.Premultiplied,
                 Flags = SwapChainFlags.None,
             };
-            t.SwapChain = _factory.CreateSwapChainForComposition(_device, desc);
+            t.SwapChain = _factory!.CreateSwapChainForComposition(_device, desc);
             using (var backBuffer = t.SwapChain.GetBuffer<ID3D11Texture2D>(0))
-                t.Rtv = _device.CreateRenderTargetView(backBuffer);
+                t.Rtv = _device!.CreateRenderTargetView(backBuffer);
 
-            _composition.CreateTargetForHwnd(t.Hwnd, true, out t.CompositionTarget).CheckError();
+            _composition!.CreateTargetForHwnd(t.Hwnd, true, out t.CompositionTarget).CheckError();
             t.Visual = _composition.CreateVisual();
             t.Visual.SetContent(t.SwapChain).CheckError();
             t.CompositionTarget!.SetRoot(t.Visual).CheckError();
+            t.HasLast = false;
         }
-        _composition.Commit().CheckError();
+        _composition!.Commit().CheckError();
+        _targetsReady = true;
+    }
+
+    private void ReleaseTargets()
+    {
+        foreach (var t in _targets)
+        {
+            t.Visual?.Dispose();
+            t.CompositionTarget?.Dispose();
+            t.Rtv?.Dispose();
+            t.SwapChain?.Dispose();
+            t.Visual = null;
+            t.CompositionTarget = null;
+            t.Rtv = null;
+            t.SwapChain = null;
+            t.HasLast = false;
+        }
+        if (_targetsReady)
+        {
+            try { _composition?.Commit(); }
+            catch { /* urządzenie mogło zostać utracone — i tak je zwalniamy */ }
+        }
+        _context?.ClearState();
+        _context?.Flush();
+        _targetsReady = false;
+    }
+
+    private void ReleaseDevice()
+    {
+        _constants?.Dispose();
+        _ps?.Dispose();
+        _vs?.Dispose();
+        _composition?.Dispose();
+        _factory?.Dispose();
+        _context?.ClearState();
+        _context?.Dispose();
+        _device?.Dispose();
+        _constants = null;
+        _ps = null;
+        _vs = null;
+        _composition = null;
+        _factory = null;
+        _context = null;
+        _device = null;
+    }
+
+    /// <summary>Karta graficzna, do której jest podłączony główny monitor (albo null — wtedy domyślna).</summary>
+    private IDXGIAdapter1? FindDisplayAdapter()
+    {
+        try
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            var primary = _targets.FirstOrDefault(t => t.Monitor.IsPrimary)?.Monitor.Handle ?? IntPtr.Zero;
+            IDXGIAdapter1? fallback = null;
+            for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
+            {
+                bool hasOutput = false, ownsPrimary = false;
+                for (uint o = 0; adapter.EnumOutputs(o, out var output).Success; o++)
+                {
+                    hasOutput = true;
+                    if (output.Description.Monitor == primary) ownsPrimary = true;
+                    output.Dispose();
+                }
+                if (ownsPrimary)
+                {
+                    fallback?.Dispose();
+                    return adapter;
+                }
+                if (hasOutput && fallback is null) fallback = adapter;
+                else adapter.Dispose();
+            }
+            return fallback;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string LoadShaderSource()
     {
         using var stream = typeof(OverlayRenderer).Assembly.GetManifestResourceStream("Dismantle.Overlay.hlsl")
-            ?? throw new InvalidOperationException("Brak zasobu Overlay.hlsl");
+            ?? throw new InvalidOperationException("Missing resource Overlay.hlsl");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
@@ -209,10 +316,20 @@ internal sealed class OverlayRenderer : IDisposable
                     HideAll();
                     shown = false;
                 }
-                _wake.WaitOne();
+
+                // Śpij do następnej zmiany; po dłuższej przerwie oddaj pamięć buforów, potem urządzenia GPU.
+                int timeout = _targetsReady ? ReleaseTargetsAfterMs : _device is not null ? ReleaseDeviceAfterMs : Timeout.Infinite;
+                if (!_wake.WaitOne(timeout))
+                {
+                    if (_targetsReady) ReleaseTargets();
+                    else if (_device is not null) ReleaseDevice();
+                }
                 last = Stopwatch.GetTimestamp();
                 continue;
             }
+
+            if (_device is null) CreateDevice();
+            if (!_targetsReady) CreateTargets();
 
             for (int i = 0; i < _targets.Count; i++)
                 RenderTarget(_targets[i], frame, i);
@@ -306,28 +423,5 @@ internal sealed class OverlayRenderer : IDisposable
     private void HideAll()
     {
         foreach (var t in _targets) Win32.ShowWindowAsync(t.Hwnd, Win32.SW_HIDE);
-    }
-
-    private void Cleanup()
-    {
-        foreach (var t in _targets)
-        {
-            t.Visual?.Dispose();
-            t.CompositionTarget?.Dispose();
-            t.Rtv?.Dispose();
-            t.SwapChain?.Dispose();
-            t.Visual = null;
-            t.CompositionTarget = null;
-            t.Rtv = null;
-            t.SwapChain = null;
-        }
-        _constants?.Dispose();
-        _ps?.Dispose();
-        _vs?.Dispose();
-        _composition?.Dispose();
-        _factory?.Dispose();
-        _context?.ClearState();
-        _context?.Dispose();
-        _device?.Dispose();
     }
 }

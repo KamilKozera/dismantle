@@ -7,7 +7,9 @@ using Dismantle.Util;
 namespace Dismantle.Text;
 
 /// <summary>Czego tryb "tekst pod myszką" potrzebuje od kontrolera w danej chwili.</summary>
-internal readonly record struct TextRequest(bool Active, TextUnit Unit, double PaddingDip, IReadOnlyList<MonitorInfo> Monitors);
+internal readonly record struct TextRequest(
+    bool Active, TextUnit Unit, double PaddingDip, IReadOnlyList<MonitorInfo> Monitors,
+    string? OcrLanguage = null, string? UiLanguage = null);
 
 /// <summary>
 /// Wątek w tle: robi zrzut ekranu wokół kursora, rozpoznaje tekst (OCR) i wybiera
@@ -20,15 +22,22 @@ internal readonly record struct TextRequest(bool Active, TextUnit Unit, double P
 internal sealed class TextTracker : IDisposable
 {
     private const int TickMs = 50;
+    // Sprawdzanie, czy treść się zmieniła (przewijanie): często, gdy coś się dzieje, rzadziej, gdy ekran stoi.
     private const int ContentCheckMs = 350;
+    private const int ContentCheckIdleMs = 1200;
     // Cała szerokość monitora (do 3000 px), żeby wiersze nie były ucięte z boku — ucięty wiersz psuje
     // wykrywanie końców zdań. Wysokość ograniczona, żeby OCR był szybki (~0,1–0,15 s).
     private const int RegionWidth = 3000;
     private const int RegionHeight = 1100;
+    // Bardzo mały tekst (linie niższe niż ~11 px) OCR czyta dobrze dopiero w powiększeniu 2×.
+    private const double SmallTextHeight = 11;
+    private const int ZoomRegionWidth = 1280;
+    private const int ZoomRegionHeight = 960;
 
     private readonly Func<TextRequest> _request;
     private readonly Action _updated;
-    private readonly OcrService _ocr;
+    private OcrService? _ocr;          // tworzony przy pierwszym użyciu (model języka zajmuje pamięć)
+    private string? _ocrKey;
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
     private readonly bool _debug = Environment.GetEnvironmentVariable("DISMANTLE_DEBUG_TEXT") == "1";
@@ -41,6 +50,8 @@ internal sealed class TextTracker : IDisposable
     private int _selectionVersion = -1;
     private double _selectionPad = -1;
     private long _lastContentCheck;
+    private int _unchangedChecks;
+    private int _lastMouseX = int.MinValue, _lastMouseY;
     private bool _hasOverride;
     private double _overrideX, _overrideY;
     private int _overrideMouseX, _overrideMouseY;
@@ -50,13 +61,12 @@ internal sealed class TextTracker : IDisposable
     {
         _request = request;
         _updated = updated;
-        _ocr = new OcrService();
         _thread = new Thread(Run) { IsBackground = true, Name = "Dismantle OCR", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
 
-    public bool OcrAvailable => _ocr.Available;
-    public string OcrDescription => _ocr.Description;
+    /// <summary>Wywoływane, gdy w Windows nie ma żadnego języka OCR (tryb tekstu nie może działać).</summary>
+    public event Action? OcrUnavailable;
 
     /// <summary>Aktualnie zaznaczony fragment (albo null, gdy pod kursorem nie ma tekstu).</summary>
     public TextSelection? Current => _current;
@@ -83,7 +93,14 @@ internal sealed class TextTracker : IDisposable
                     _snapshot = null;
                     _hasOverride = false;
                 }
-                _wake.WaitOne();
+                // Po 2 min bez trybu tekstu oddaj pamięć silnika OCR (z modelem języka).
+                if (!_wake.WaitOne(_ocr is null ? Timeout.Infinite : 120_000))
+                {
+                    _ocr = null;
+                    _ocrKey = null;
+                    _snapshot = null;
+                    MemoryTrimmer.TrimSoon();
+                }
                 continue;
             }
 
@@ -103,9 +120,24 @@ internal sealed class TextTracker : IDisposable
 
     private void Tick(TextRequest req)
     {
-        if (!_ocr.Available || req.Monitors.Count == 0) return;
+        if (req.Monitors.Count == 0) return;
+
+        // Silnik OCR powstaje przy pierwszym użyciu albo po zmianie języka w ustawieniach.
+        var key = $"{req.OcrLanguage}|{req.UiLanguage}";
+        if (_ocr is null || key != _ocrKey)
+        {
+            _ocr = new OcrService(req.OcrLanguage, req.UiLanguage);
+            _ocrKey = key;
+            _snapshot = null;
+            if (!_ocr.Available) OcrUnavailable?.Invoke();
+        }
+        if (!_ocr.Available) return;
 
         Win32.GetCursorPos(out var mouse);
+        bool mouseMoved = mouse.X != _lastMouseX || mouse.Y != _lastMouseY;
+        _lastMouseX = mouse.X;
+        _lastMouseY = mouse.Y;
+        if (mouseMoved) _unchangedChecks = 0;
 
         // Nawigacja klawiszami ustawia "wirtualny kursor" do czasu, aż ruszysz myszą.
         if (_hasOverride && (Math.Abs(mouse.X - _overrideMouseX) > 12 || Math.Abs(mouse.Y - _overrideMouseY) > 12))
@@ -121,18 +153,25 @@ internal sealed class TextTracker : IDisposable
 
         // 1. Czy potrzebny nowy zrzut + OCR?
         bool needOcr = _snapshot is null || !Inside(_snapshot.Region, monitor.Bounds, x, y, 120);
-        if (!needOcr && Stopwatch.GetElapsedTime(_lastContentCheck).TotalMilliseconds >= ContentCheckMs)
+        // Gdy przez kilka sprawdzeń nic się nie zmienia, sprawdzaj rzadziej (mniej CPU przy spokojnym czytaniu).
+        double checkEvery = _unchangedChecks >= 4 ? ContentCheckIdleMs : ContentCheckMs;
+        if (!needOcr && Stopwatch.GetElapsedTime(_lastContentCheck).TotalMilliseconds >= checkEvery)
         {
             var r = _snapshot!.Region;
             var check = ScreenCapture.Capture((int)r.Left, (int)r.Top, (int)r.Width, (int)r.Height);
             _lastContentCheck = Stopwatch.GetTimestamp();
             if (check is not null && ContentChanged(check, _snapshot, _current))
             {
-                Recognize(check);
+                Recognize(check, x, y);
                 unitChanged = true;
+                _unchangedChecks = 0;
+            }
+            else
+            {
+                _unchangedChecks++;
             }
         }
-        if (needOcr) Recognize(CaptureAround(x, y, monitor));
+        if (needOcr) Recognize(CaptureAround(x, y, monitor), x, y);
         if (_snapshot is null) return;
 
         // 2. Nawigacja klawiszami
@@ -149,7 +188,7 @@ internal sealed class TextTracker : IDisposable
                     // Poza zrzutem — zrób nowy zrzut przesunięty w tę stronę i spróbuj jeszcze raz.
                     double probeY = nav > 0 ? from.Bounds.Bottom + RegionHeight * 0.35 : from.Bounds.Top - RegionHeight * 0.35;
                     var probeMonitor = Monitors.FromPoint(req.Monitors, from.Bounds.CenterX, probeY);
-                    Recognize(CaptureAround(from.Bounds.CenterX, probeY, probeMonitor));
+                    Recognize(CaptureAround(from.Bounds.CenterX, probeY, probeMonitor), from.Bounds.CenterX, probeY);
                     if (_snapshot is not null) next = TextLayout.Step(_snapshot, from, nav, pad);
                 }
                 if (next is not null)
@@ -231,16 +270,56 @@ internal sealed class TextTracker : IDisposable
         return nearSelection || changed > tiles.Length * 0.08;
     }
 
-    private void Recognize(CapturedImage? image)
+    private void Recognize(CapturedImage? image, double x, double y)
     {
-        if (image is null) return;
+        if (image is null || _ocr is null) return;
         var sw = Stopwatch.StartNew();
-        var lines = _ocr.Recognize(image);
-        var region = new RectD(image.Left, image.Top, image.Left + image.Width, image.Top + image.Height);
-        _snapshot = TextLayout.Build(region, lines, image.TileFingerprints(), image);
+        var img = image;
+        var lines = RecognizeAdaptive(_ocr, ref img, x, y, out int scale);
+        var region = new RectD(img.Left, img.Top, img.Left + img.Width, img.Top + img.Height);
+        _snapshot = TextLayout.Build(region, lines, img.TileFingerprints(), img);
         _snapshotVersion++;
         _lastContentCheck = Stopwatch.GetTimestamp();
-        if (_debug) Log.Write($"OCR {image.Width}x{image.Height} @({image.Left},{image.Top}): {lines.Count} linii, {_snapshot.Paragraphs.Count} akapitów, {sw.ElapsedMilliseconds} ms");
+        if (_debug) Log.Write($"OCR {img.Width}x{img.Height} @({img.Left},{img.Top}) x{scale}: {lines.Count} lines, {_snapshot.Paragraphs.Count} paragraphs, {sw.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>
+    /// OCR zrzutu; gdy tekst w pobliżu (x, y) jest bardzo mały, drugi raz — w 2× powiększonym wycinku wokół
+    /// tego punktu (wtedy <paramref name="image"/> wskazuje na wycinek). Używa tego też diagnostyka.
+    /// </summary>
+    internal static List<OcrLineInfo> RecognizeAdaptive(OcrService ocr, ref CapturedImage image, double x, double y, out int scale)
+    {
+        scale = 1;
+        var lines = ocr.Recognize(image);
+        if (TypicalHeightNear(lines, y) is not { } h || h >= SmallTextHeight) return lines;
+
+        int maxSide = Math.Max(256, OcrService.MaxDimension / 2);
+        var crop = Crop(image, x, y, Math.Min(ZoomRegionWidth, maxSide), Math.Min(ZoomRegionHeight, maxSide));
+        var fine = ocr.Recognize(crop, 2);
+        if (fine.Count == 0) return lines;
+        image = crop;
+        scale = 2;
+        return fine;
+    }
+
+    /// <summary>Typowa (środkowa) wysokość linii blisko danego miejsca — miara wielkości czcionki.</summary>
+    private static double? TypicalHeightNear(List<OcrLineInfo> lines, double y)
+    {
+        var heights = lines.Where(l => Math.Abs(l.Rect.CenterY - y) < 300).Select(l => l.Height).OrderBy(v => v).ToList();
+        if (heights.Count == 0) heights = lines.Select(l => l.Height).OrderBy(v => v).ToList();
+        return heights.Count == 0 ? null : heights[heights.Count / 2];
+    }
+
+    private static CapturedImage Crop(CapturedImage image, double cx, double cy, int maxW, int maxH)
+    {
+        int w = Math.Min(maxW, image.Width), h = Math.Min(maxH, image.Height);
+        if (w == image.Width && h == image.Height) return image;
+        int x0 = (int)Math.Clamp(cx - image.Left - w / 2.0, 0, image.Width - w);
+        int y0 = (int)Math.Clamp(cy - image.Top - h / 2.0, 0, image.Height - h);
+        var px = new byte[w * h * 4];
+        for (int row = 0; row < h; row++)
+            Buffer.BlockCopy(image.Pixels, ((y0 + row) * image.Width + x0) * 4, px, row * w * 4, w * 4);
+        return new CapturedImage { Left = image.Left + x0, Top = image.Top + y0, Width = w, Height = h, Pixels = px };
     }
 
     private static CapturedImage? CaptureAround(double x, double y, MonitorInfo monitor)

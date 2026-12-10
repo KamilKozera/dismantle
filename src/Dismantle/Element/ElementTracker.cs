@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Windows.Automation;
+using Dismantle.Config;
 using Dismantle.Core;
+using Dismantle.Localization;
 using Dismantle.Native;
 using Dismantle.Util;
 
@@ -46,7 +48,8 @@ internal sealed class ElementSelection
 internal sealed class ElementTracker : IDisposable
 {
     private const int TickMs = 60;
-    private const int RefreshMs = 400;
+    private const int RefreshMs = 500;
+    private const int FullQueryIdleMs = 2000;
     private const int MaxDepth = 30;
 
     private readonly Func<ElementRequest> _request;
@@ -68,6 +71,7 @@ internal sealed class ElementTracker : IDisposable
     // Tylko wątek roboczy
     private int _lastX = int.MinValue, _lastY = int.MinValue;
     private long _lastRefresh;
+    private long _lastFullQuery;
     private int _pendingNav;
     private bool _hasOverride;
     private int _overrideMouseX, _overrideMouseY;
@@ -85,8 +89,8 @@ internal sealed class ElementTracker : IDisposable
 
     public void Wake() => _wake.Set();
 
-    /// <summary>Większy (+1) / mniejszy (-1) element. Zwraca opis do podpowiedzi albo null, gdy nic się nie zmieniło.</summary>
-    public string? ChangeLevel(double notches)
+    /// <summary>Większy (+1) / mniejszy (-1) element. Zwraca informację do podpowiedzi albo null, gdy nic się nie zmieniło.</summary>
+    public Feedback? ChangeLevel(double notches)
     {
         lock (_lock)
         {
@@ -97,11 +101,12 @@ internal sealed class ElementTracker : IDisposable
             _wheel = 0;
             int level = Math.Clamp(_defaultLevel + _levelOffset, 0, _chain.Count - 1);
             int next = Math.Clamp(level + step, 0, _chain.Count - 1);
-            if (next == level) return step > 0 ? "To już największy element" : "To już najmniejszy element";
+            if (next == level)
+                return new Feedback(Loc.T(step > 0 ? "osd.element.largest" : "osd.element.smallest"), Loc.T("osd.element.hint"), FocusMode.Element);
             _levelOffset = next - _defaultLevel;
             PublishLocked();
             var sel = _current;
-            return sel is null ? null : $"{sel.Description}  ({(step > 0 ? "większy" : "mniejszy")})";
+            return sel is null ? null : new Feedback(sel.Description, Loc.T(step > 0 ? "osd.element.larger" : "osd.element.smaller"), FocusMode.Element);
         }
     }
 
@@ -178,9 +183,19 @@ internal sealed class ElementTracker : IDisposable
         bool refresh = Stopwatch.GetElapsedTime(_lastRefresh).TotalMilliseconds >= RefreshMs;
         if (!moved && !refresh && Math.Abs(pad - _pad) < 0.5) return;
 
+        // Kursor stoi: zwykle wystarczy odświeżyć prostokąty (tanie, np. po przewinięciu strony).
+        // Pełne pytanie "co jest pod kursorem" (droższe, angażuje też program pod spodem) — rzadziej.
+        if (!moved && _chain.Count > 0 && Stopwatch.GetElapsedTime(_lastFullQuery).TotalMilliseconds < FullQueryIdleMs)
+        {
+            _lastRefresh = 0;
+            RefreshRect(pad);
+            return;
+        }
+
         _lastX = mouse.X;
         _lastY = mouse.Y;
         _lastRefresh = Stopwatch.GetTimestamp();
+        _lastFullQuery = _lastRefresh;
 
         var deepest = AutomationElement.FromPoint(new System.Windows.Point(mouse.X, mouse.Y));
         if (deepest is null || deepest.Current.ProcessId == Environment.ProcessId)
@@ -396,47 +411,48 @@ internal sealed class ElementTracker : IDisposable
         catch { return string.Empty; }
     }
 
+    /// <summary>Rodzaj elementu → klucz tłumaczenia (element.kind.*).</summary>
     private static readonly Dictionary<int, string> Kinds = new()
     {
-        [ControlType.Button.Id] = "Przycisk",
-        [ControlType.Calendar.Id] = "Kalendarz",
-        [ControlType.CheckBox.Id] = "Pole wyboru",
-        [ControlType.ComboBox.Id] = "Lista rozwijana",
-        [ControlType.Custom.Id] = "Element",
-        [ControlType.DataGrid.Id] = "Tabela",
-        [ControlType.DataItem.Id] = "Pozycja tabeli",
-        [ControlType.Document.Id] = "Dokument",
-        [ControlType.Edit.Id] = "Pole tekstowe",
-        [ControlType.Group.Id] = "Grupa",
-        [ControlType.Header.Id] = "Nagłówek",
-        [ControlType.HeaderItem.Id] = "Nagłówek kolumny",
-        [ControlType.Hyperlink.Id] = "Link",
-        [ControlType.Image.Id] = "Obrazek",
-        [ControlType.List.Id] = "Lista",
-        [ControlType.ListItem.Id] = "Element listy",
-        [ControlType.Menu.Id] = "Menu",
-        [ControlType.MenuBar.Id] = "Pasek menu",
-        [ControlType.MenuItem.Id] = "Pozycja menu",
-        [ControlType.Pane.Id] = "Panel",
-        [ControlType.ProgressBar.Id] = "Pasek postępu",
-        [ControlType.RadioButton.Id] = "Przycisk opcji",
-        [ControlType.ScrollBar.Id] = "Pasek przewijania",
-        [ControlType.Separator.Id] = "Separator",
-        [ControlType.Slider.Id] = "Suwak",
-        [ControlType.Spinner.Id] = "Pokrętło",
-        [ControlType.SplitButton.Id] = "Przycisk",
-        [ControlType.StatusBar.Id] = "Pasek stanu",
-        [ControlType.Tab.Id] = "Karty",
-        [ControlType.TabItem.Id] = "Karta",
-        [ControlType.Table.Id] = "Tabela",
-        [ControlType.Text.Id] = "Tekst",
-        [ControlType.Thumb.Id] = "Uchwyt",
-        [ControlType.TitleBar.Id] = "Pasek tytułu",
-        [ControlType.ToolBar.Id] = "Pasek narzędzi",
-        [ControlType.ToolTip.Id] = "Podpowiedź",
-        [ControlType.Tree.Id] = "Drzewo",
-        [ControlType.TreeItem.Id] = "Element drzewa",
-        [ControlType.Window.Id] = "Okno",
+        [ControlType.Button.Id] = "button",
+        [ControlType.Calendar.Id] = "calendar",
+        [ControlType.CheckBox.Id] = "checkbox",
+        [ControlType.ComboBox.Id] = "combobox",
+        [ControlType.Custom.Id] = "element",
+        [ControlType.DataGrid.Id] = "table",
+        [ControlType.DataItem.Id] = "tableItem",
+        [ControlType.Document.Id] = "document",
+        [ControlType.Edit.Id] = "edit",
+        [ControlType.Group.Id] = "group",
+        [ControlType.Header.Id] = "header",
+        [ControlType.HeaderItem.Id] = "headerItem",
+        [ControlType.Hyperlink.Id] = "link",
+        [ControlType.Image.Id] = "image",
+        [ControlType.List.Id] = "list",
+        [ControlType.ListItem.Id] = "listItem",
+        [ControlType.Menu.Id] = "menu",
+        [ControlType.MenuBar.Id] = "menuBar",
+        [ControlType.MenuItem.Id] = "menuItem",
+        [ControlType.Pane.Id] = "pane",
+        [ControlType.ProgressBar.Id] = "progressBar",
+        [ControlType.RadioButton.Id] = "radio",
+        [ControlType.ScrollBar.Id] = "scrollBar",
+        [ControlType.Separator.Id] = "separator",
+        [ControlType.Slider.Id] = "slider",
+        [ControlType.Spinner.Id] = "spinner",
+        [ControlType.SplitButton.Id] = "button",
+        [ControlType.StatusBar.Id] = "statusBar",
+        [ControlType.Tab.Id] = "tabs",
+        [ControlType.TabItem.Id] = "tab",
+        [ControlType.Table.Id] = "table",
+        [ControlType.Text.Id] = "text",
+        [ControlType.Thumb.Id] = "thumb",
+        [ControlType.TitleBar.Id] = "titleBar",
+        [ControlType.ToolBar.Id] = "toolBar",
+        [ControlType.ToolTip.Id] = "toolTip",
+        [ControlType.Tree.Id] = "tree",
+        [ControlType.TreeItem.Id] = "treeItem",
+        [ControlType.Window.Id] = "window",
     };
 
     private static string KindName(AutomationElement el)
@@ -444,11 +460,14 @@ internal sealed class ElementTracker : IDisposable
         try
         {
             var type = el.Current.ControlType;
-            return type is not null && Kinds.TryGetValue(type.Id, out var name) ? name : el.Current.LocalizedControlType ?? "Element";
+            if (type is not null && Kinds.TryGetValue(type.Id, out var key)) return Loc.T("element.kind." + key);
+            // Nieznany rodzaj — nazwa, którą podaje sam Windows (w języku systemu).
+            var local = el.Current.LocalizedControlType;
+            return string.IsNullOrWhiteSpace(local) ? Loc.T("element.kind.element") : local;
         }
         catch
         {
-            return "Element";
+            return Loc.T("element.kind.element");
         }
     }
 

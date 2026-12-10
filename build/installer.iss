@@ -1,6 +1,6 @@
-; Dismantle installer (Inno Setup 6.3+).
-; Built by build/package.ps1, which passes the version and the path to the ready Dismantle.exe:
-;   ISCC.exe /DAppVersion=1.0.0 /DSourceExe=...\Dismantle.exe /DRepoRoot=... /Oartifacts build\installer.iss
+﻿; Dismantle installer (Inno Setup 6.3+).
+; Built by build/package.ps1, which passes the version and the folder with the published app:
+;   ISCC.exe /DAppVersion=1.0.0 /DPublishDir=...\artifacts\Dismantle /DRepoRoot=... /Oartifacts build\installer.iss
 ;
 ; Per-user install without administrator rights (%LOCALAPPDATA%\Programs\Dismantle),
 ; Start menu shortcut, optional desktop shortcut and autostart, uninstall from Windows Settings.
@@ -12,8 +12,8 @@
 #ifndef RepoRoot
   #define RepoRoot ".."
 #endif
-#ifndef SourceExe
-  #define SourceExe RepoRoot + "\artifacts\publish\Dismantle.exe"
+#ifndef PublishDir
+  #define PublishDir RepoRoot + "\artifacts\Dismantle"
 #endif
 
 #define AppName "Dismantle"
@@ -61,38 +61,56 @@ english.DesktopIcon=Desktop shortcut
 english.AutoStart=Start Dismantle with Windows
 english.Extra=Additional options:
 english.LaunchNow=Launch Dismantle and show the quick tour
+english.LaunchOnly=Launch Dismantle
 polish.DesktopIcon=Skrót na pulpicie
 polish.AutoStart=Uruchamiaj Dismantle razem z Windowsem
 polish.Extra=Dodatkowo:
 polish.LaunchNow=Uruchom Dismantle i pokaż krótki samouczek
+polish.LaunchOnly=Uruchom Dismantle
 german.DesktopIcon=Verknüpfung auf dem Desktop
 german.AutoStart=Dismantle mit Windows starten
 german.Extra=Zusätzliche Optionen:
 german.LaunchNow=Dismantle starten und die kurze Einführung zeigen
+german.LaunchOnly=Dismantle starten
 french.DesktopIcon=Raccourci sur le bureau
 french.AutoStart=Lancer Dismantle avec Windows
 french.Extra=Options supplémentaires :
 french.LaunchNow=Lancer Dismantle et afficher la visite guidée
+french.LaunchOnly=Lancer Dismantle
 spanish.DesktopIcon=Acceso directo en el escritorio
 spanish.AutoStart=Iniciar Dismantle con Windows
 spanish.Extra=Opciones adicionales:
 spanish.LaunchNow=Abrir Dismantle y mostrar el recorrido rápido
+spanish.LaunchOnly=Abrir Dismantle
 italian.DesktopIcon=Collegamento sul desktop
 italian.AutoStart=Avvia Dismantle con Windows
 italian.Extra=Opzioni aggiuntive:
 italian.LaunchNow=Avvia Dismantle e mostra la breve guida
+italian.LaunchOnly=Avvia Dismantle
 russian.DesktopIcon=Ярлык на рабочем столе
 russian.AutoStart=Запускать Dismantle вместе с Windows
 russian.Extra=Дополнительно:
 russian.LaunchNow=Запустить Dismantle и показать краткое знакомство
+russian.LaunchOnly=Запустить Dismantle
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Extra}"; Flags: unchecked
 Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:Extra}"
 
+[InstallDelete]
+; An update replaces the app's own files (libraries of the previous version could otherwise linger).
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.json"
+Type: files; Name: "{app}\{#AppExe}"
+Type: filesandordirs; Name: "{app}\de"
+Type: filesandordirs; Name: "{app}\es"
+Type: filesandordirs; Name: "{app}\fr"
+Type: filesandordirs; Name: "{app}\it"
+Type: filesandordirs; Name: "{app}\pl"
+Type: filesandordirs; Name: "{app}\ru"
+
 [Files]
-Source: "{#SourceExe}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -103,7 +121,9 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent
+; First installation: start with the quick tour. Update (settings already exist): just start.
+Filename: "{app}\{#AppExe}"; Parameters: "--tour"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent; Check: not HasSettings
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchOnly}"; Flags: nowait postinstall skipifsilent; Check: HasSettings
 
 [Code]
 const
@@ -136,6 +156,12 @@ begin
   end;
   if CheckForMutexes('{#InstanceMutex}') then
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+{ Dismantle has been used on this PC before (its settings exist). }
+function HasSettings(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{userappdata}\Dismantle\config.json'));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -181,8 +207,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Value: String;
 begin
-  { Autostart may also have been switched on in the app itself - remove it as well. }
+  { Autostart may also have been switched on in the app itself - remove it as well,
+    but only when it points to this installation (not to a portable copy elsewhere). }
   if CurUninstallStep = usPostUninstall then
-    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
+    if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}', Value) then
+      if Pos(Lowercase(ExpandConstant('{app}')), Lowercase(Value)) > 0 then
+        RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#AppName}');
 end;

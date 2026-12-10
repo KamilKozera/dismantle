@@ -1,240 +1,248 @@
 # Dismantle
 
-Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej było się skupić na tym,
-co właśnie czytasz. Działa na Windowsie 10/11, nad wszystkimi programami
-(przeglądarka, PDF, Word, Claude…), na wielu monitorach.
+<p align="center">
+  <img src="docs/images/demo-sentence.png" width="760" alt="A web page dimmed by Dismantle, with only the sentence under the mouse left bright">
+</p>
 
-Nakładka jest rysowana przez kartę graficzną (Direct3D 11 + DirectComposition),
-nie blokuje myszy ani klawiatury i gdy jest wyłączona — nie zużywa procesora.
+<p align="center">
+  <b>Dims everything on your screen except what you're reading.</b><br>
+  One line, one sentence, one paragraph at a time, in any app.
+</p>
 
-## Instalacja
+<p align="center">
+  <a href="../../releases/latest"><b>Download for Windows</b></a> ·
+  <a href="README.pl.md">Polski</a> ·
+  <a href="CHANGELOG.md">What's new</a>
+</p>
 
-Pobierz najnowszą wersję ze strony **Releases** tego repozytorium. Do wyboru:
+---
 
-- **`Dismantle-<wersja>-setup.exe`** — instalator (polecany). Instaluje bez uprawnień
-  administratora do `%LOCALAPPDATA%\Programs\Dismantle`, dodaje skrót do menu Start,
-  opcjonalnie skrót na pulpicie i autostart. Odinstalowanie: *Ustawienia Windows → Aplikacje*.
-  Ustawienia (`%APPDATA%\Dismantle`) zostają po odinstalowaniu.
-- **`Dismantle-<wersja>-win-x64-portable.zip`** — wersja przenośna: rozpakuj gdziekolwiek
-  i uruchom `Dismantle.exe`.
+Walls of text pull your attention in every direction. Dismantle puts a soft, dark layer over the screen and
+leaves a bright window only around what you're focusing on: the sentence under your mouse, a reading ruler,
+a box that follows the pointer, a single table or image, or the window you're working in.
 
-W obu przypadkach to jeden plik `Dismantle.exe` z wbudowanym .NET — nic nie trzeba doinstalowywać.
+It was made for people with ADHD, and it helps anyone who studies, reads long documents or gets lost on busy pages.
 
-Wymagania: Windows 10 (2004 lub nowszy) albo Windows 11, 64-bit. Tryb „tekst pod myszką”
-potrzebuje pakietu OCR języka (polski jest instalowany razem z polskim językiem Windows;
-inaczej: *Ustawienia → Czas i język → Język → Polski → Opcje → Rozpoznawanie tekstu*).
+- **Works everywhere** — browsers, PDFs, Word, OneNote, Notion, slides, chat apps, scanned documents.
+- **One key** — tap <kbd>Right Ctrl</kbd> to focus, hold it to peek at the whole screen.
+- **Private** — text recognition runs on your computer. No account, no telemetry, no internet needed.
+- **Light** — the overlay is drawn by the graphics card, doesn't block the mouse, and uses no CPU when it's off.
+- **7 languages** — English, Polski, Deutsch, Français, Español, Italiano, Русский.
 
-> Program nie jest podpisany certyfikatem, więc przy pierwszym uruchomieniu Windows może
-> pokazać „System Windows ochronił ten komputer”. Kliknij *Więcej informacji → Uruchom mimo to*.
+## Focus modes
 
-## Budowanie ze źródeł
+| Mode | What stays bright |
+|---|---|
+| **Text under mouse** | The **line**, **sentence** or **paragraph** under the pointer. Dismantle reads the screen with Windows' built-in text recognition (OCR), so it works in every app. <kbd>Right Ctrl</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> moves to the next or previous piece without touching the mouse. |
+| **Element under mouse** | A paragraph, image, table, cell, list item or button, with exact edges from Windows UI Automation (the same information screen readers use). Scroll with <kbd>Right Ctrl</kbd> held to pick a bigger or smaller element (cell → row → table). |
+| **Spotlight** | A rounded box that follows the mouse. Drag with <kbd>Right Ctrl</kbd> held to resize it. |
+| **Reading ruler** | A horizontal strip as wide as the window, for reading line by line. |
+| **Active window** | Only the window you're working in. |
 
-Wymaga .NET 10 SDK.
+<p align="center">
+  <img src="docs/images/demo-paragraph.png" width="49%" alt="Paragraph mode">
+  <img src="docs/images/demo-line.png" width="49%" alt="Line mode">
+</p>
+
+Every mode can be saved as a **profile** with its own look: dim color and strength, rounded corners, a soft edge,
+an outline or a glow. The first nine profiles have shortcuts: <kbd>Right Ctrl</kbd> + <kbd>1</kbd>…<kbd>9</kbd>.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/images/settings-home.png" alt="Settings: Home page"></td>
+    <td><img src="docs/images/settings-profiles-dark.png" alt="Settings: Profiles page with live preview, dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Settings follow the Windows 11 style, light or dark</td>
+    <td align="center">Profiles with a live preview you can try with the mouse</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/tour-key.png" alt="Quick tour: try the Dismantle key"></td>
+    <td align="center"><img src="docs/images/tray-menu.png" alt="Tray menu"><br><br><img src="docs/images/osd.png" alt="On-screen hint"></td>
+  </tr>
+  <tr>
+    <td align="center">A two-minute tour on first start</td>
+    <td align="center">Tray menu and on-screen hints</td>
+  </tr>
+</table>
+
+## Install
+
+Download the latest version from the [**Releases**](../../releases/latest) page:
+
+- **`Dismantle-<version>-setup.exe`** — installer (recommended). Installs for the current user without admin rights,
+  adds a Start menu shortcut and, if you want, a desktop shortcut and autostart. Uninstall it from *Windows Settings → Apps*.
+- **`Dismantle-<version>-win-x64-portable.zip`** — portable version: unzip anywhere and run `Dismantle.exe`.
+
+Both include everything they need; you don't have to install .NET.
+
+**Requirements:** Windows 10 (version 2004 or newer) or Windows 11, 64-bit. The text mode needs a Windows language
+with text recognition. It's usually installed together with your Windows display language; to add one, open
+*Settings → Time & language → Language & region*.
+
+> Dismantle isn't signed with a paid certificate yet, so Windows SmartScreen may say it "protected your PC".
+> Click **More info → Run anyway**. You can always build it yourself from this repository.
+
+## Quick start
+
+1. Start Dismantle. A short tour opens the first time; the icon then waits in the tray next to the clock.
+2. **Tap** <kbd>Right Ctrl</kbd>: everything except the area under the mouse dims. Tap again to turn it off.
+3. **Hold** <kbd>Right Ctrl</kbd> to peek at the whole screen; let go to come back.
+4. <kbd>Right Ctrl</kbd> + <kbd>M</kbd> switches modes, <kbd>Right Ctrl</kbd> + <kbd>1</kbd>…<kbd>9</kbd> switches profiles.
+5. Right-click the tray icon for profiles, modes and **Settings**. Running `Dismantle.exe` again also opens the settings.
+
+## Keyboard and mouse
+
+Everything goes through one **Dismantle key**, <kbd>Right Ctrl</kbd> by default. It doesn't clash with
+<kbd>Alt</kbd> shortcuts of tiling window managers or with <kbd>AltGr</kbd> letters. You can pick another key in the settings.
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Right Ctrl</kbd> (tap) | Turn dimming on or off |
+| <kbd>Right Ctrl</kbd> (hold) | Peek at the whole screen; when dimming is off, dim for a moment |
+| <kbd>Right Ctrl</kbd> + <kbd>1</kbd>…<kbd>9</kbd> | Switch profile |
+| <kbd>Right Ctrl</kbd> + <kbd>M</kbd> | Next mode |
+| <kbd>Right Ctrl</kbd> + <kbd>↓</kbd> / <kbd>↑</kbd> | Next / previous line, sentence, paragraph or element |
+| <kbd>Right Ctrl</kbd> + <kbd>B</kbd> | Vertical lock: the bright area only moves up and down |
+| <kbd>Right Ctrl</kbd> + <kbd>P</kbd> | Pin the bright area in place / release it |
+| <kbd>Right Ctrl</kbd> + mouse wheel | Height. Text mode: line → sentence → paragraph. Element mode: bigger or smaller element |
+| <kbd>Right Ctrl</kbd> + <kbd>Shift</kbd> + mouse wheel | Width; in ruler, text and element modes: dimming strength |
+| <kbd>Right Ctrl</kbd> + drag | Stretch the bright area |
+| Left-click the tray icon | Turn dimming on or off |
+
+<kbd>M</kbd>, <kbd>B</kbd>, <kbd>P</kbd>, the arrows, the wheel and dragging only react while dimming is on. The rest of the
+time <kbd>Ctrl</kbd> + those keys work in your apps as usual, and so do all other <kbd>Ctrl</kbd> shortcuts.
+
+## How text recognition works
+
+- Dismantle uses the OCR engine built into Windows. **Everything stays on your computer.**
+- It captures a strip of the screen around the mouse, recognizes the lines, and groups them into paragraphs and
+  sentences. Moving the mouse within that strip needs no new OCR; scrolling or changing the text triggers a fresh
+  pass, while small animations (spinners, clocks, blinking cursors) don't, to save CPU.
+- Sentence endings understand abbreviations in all seven languages (*e.g.*, *Dr.*, *np.*, *z. B.*, *p. ex.*, *т. е.*),
+  initials, numbers, ellipses, quotes and list items. Paragraphs are separated by spacing, first-line indents and headings.
+- Very small text (around 11 px) is automatically recognized again at 2× zoom, which makes it far more accurate.
+- The dimming layer is hidden from screen capture so the OCR sees the real text. Side effect: screenshots and screen
+  sharing don't show the dimming.
+
+## Settings
+
+Open them from the tray menu. Every change shows up immediately, both in the live preview and on the screen
+(if dimming is on), and is saved automatically. **Undo changes** restores everything as it was when you opened the window.
+
+All settings live in `%APPDATA%\Dismantle\config.json`. You can edit the file by hand. Dismantle reloads it as soon
+as it's saved and keeps the previous settings if the file has a mistake.
+
+<details>
+<summary><b>Profile fields in config.json</b></summary>
+
+Sizes are in logical pixels (at 125% scaling, 100 means 125 screen pixels).
+
+| Field | Meaning | Example |
+|---|---|---|
+| `name` | Profile name | `"Reading ruler"` |
+| `mode` | `Spotlight`, `Ruler`, `Text`, `Element` or `ActiveWindow` | `"Text"` |
+| `textUnit` | Text mode: `Line`, `Sentence` or `Paragraph` | `"Sentence"` |
+| `textPadding` | Space around the highlighted text or element | `6` |
+| `width`, `height` | Size of the bright area | `760`, `200` |
+| `offsetX`, `offsetY` | Shift relative to the pointer | `0`, `-40` |
+| `cornerRadius` | Rounded corners | `18` |
+| `feather` | Soft edge width (0 = sharp) | `28` |
+| `dimColor`, `dimOpacity` | Dim color and strength (0–1) | `"#000000"`, `0.72` |
+| `borderColor`, `borderWidth`, `borderOpacity` | Outline | `"#5AB4FF"`, `2`, `0.9` |
+| `glow` | Glow around the bright area (0 = none) | `14` |
+| `smoothing` | Motion smoothing in seconds (0 = instant) | `0.07` |
+| `deadZone` | How far the mouse must move before the area follows | `3` |
+| `axisLock` | `None`, `Vertical` or `Horizontal` | `"None"` |
+| `monitors` | `All` or `CursorMonitor` | `"All"` |
+| `rulerSpan` | `ActiveWindow`, `WindowUnderCursor` or `Monitor` | `"ActiveWindow"` |
+
+General fields: `activeProfile`, `language` (`auto`, `en`, `pl`, `de`, `fr`, `es`, `it`, `ru`), `ocrLanguage`
+(`auto` or a Windows language tag such as `en-US`), `dismantleKey` (`RightCtrl`, `RightShift`, `Apps`, `ScrollLock`,
+`Pause`, `Insert`, `F13`…`F24`), `holdDelayMs`, `fadeMs`, `startEnabled`, `showOsd`.
+</details>
+
+<details>
+<summary><b>Command line</b></summary>
+
+| Option | Effect |
+|---|---|
+| `--on` | Start with dimming turned on |
+| `--tour` | Show the quick tour |
+| `--quit` | Ask the running copy to close (used by the installer) |
+| `--ocr-debug X Y FOLDER` | Recognize the screen around a point and save a report with lines, paragraphs and sentences |
+| `--ocr-file IMAGE-OR-FOLDER FOLDER [LANG]` | The same for PNG files, plus preview images of the dimming |
+| `--uia-debug X Y FOLDER` | List the UI Automation elements under a point |
+| `--ui-snapshot FOLDER [LANG] [light\|dark]` | Render the settings window, the tour and the tray menu to PNG files without showing them |
+
+Set `DISMANTLE_CONFIG_DIR` to use a separate settings folder, for example when testing.
+</details>
+
+<details>
+<summary><b>Tip for tiling window managers (GlazeWM)</b></summary>
+
+To keep the settings window floating, add this to `window_rules` in `~/.glzr/glazewm/config.yaml`:
+
+```yaml
+  - commands: ['set-floating']
+    match:
+      - window_process: { equals: 'Dismantle' }
+```
+
+The settings window also adapts to narrow tiles: the sidebar shrinks to icons and the profile list moves above the editor.
+</details>
+
+## Build from source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```powershell
 dotnet publish src/Dismantle -c Release -o dist
+dist\Dismantle.exe
 ```
 
-Potem uruchom `dist\Dismantle.exe`. Ikona pojawi się w zasobniku obok zegara.
-
-### Paczki do rozesłania
+To build the portable zip and the installer (the installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php),
+`winget install JRSoftware.InnoSetup`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build/package.ps1
 ```
 
-W folderze `artifacts/` powstaje wersja przenośna (zip) i — jeśli jest zainstalowany
-[Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) — instalator.
-Skrypt instalatora: `build/installer.iss`. Ikona programu: `build/make-icon.ps1`.
+The files land in `artifacts/`. Pushing a tag such as `v1.0.0` makes the
+[release workflow](.github/workflows/release.yml) build both packages and publish a GitHub release.
 
-### Wydanie na GitHubie
-
-Workflow `.github/workflows/release.yml` buduje obie paczki na serwerach GitHuba
-i publikuje je jako nowe wydanie, gdy wypchniesz tag z wersją:
-
-```powershell
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Numer z taga trafia do programu i nazw plików. Workflow można też uruchomić ręcznie
-(*Actions → Release → Run workflow*) — wtedy tylko buduje paczki i zostawia je jako artefakt.
-
-## Uruchamianie
-
-**Ustawienia:** prawy klik na ikonie → *Ustawienia…* albo po prostu uruchom
-`Dismantle.exe` jeszcze raz (gdy już działa, otworzy się okno ustawień).
-Tam jest też opcja **Uruchamiaj razem z Windowsem**.
-
-Parametr `--on` uruchamia od razu z włączonym przyciemnianiem.
-
-## Okno ustawień
-
-- **Profile** — lista profili (dodaj, duplikuj, usuń, zmień kolejność); numer na liście to skrót
-  Prawy Ctrl + numer. Zaznaczony profil jest aktywny.
-- Suwaki: rozmiar, przesunięcie, przyciemnienie, kolor, zaokrąglenie rogów, miękka krawędź,
-  obwódka, poświata, płynność ruchu, strefa martwa, blokada osi, monitory, szerokość linijki.
-- **Podgląd na ekranie** — przyciemnienie jest włączone, a każda zmiana widoczna od razu;
-  samo okno ustawień zawsze zostaje jasne.
-- Wszystko zapisuje się samo. **Cofnij zmiany** przywraca stan z chwili otwarcia okna.
-- Zakładka **Ogólne**: klawisz Dismantle, czas przytrzymania, autostart, podpowiedzi na ekranie.
-
-> GlazeWM układa okno ustawień w kafelek. Jeśli wolisz, żeby pływało nad innymi oknami,
-> dopisz w `~/.glzr/glazewm/config.yaml` w sekcji `window_rules`:
->
-> ```yaml
->   - commands: ['set-floating']
->     match:
->       - window_process: { equals: 'Dismantle' }
-> ```
-
-## Sterowanie
-
-Wszystko robi się jednym **klawiszem Dismantle** — domyślnie **prawy Ctrl**
-(nie koliduje ze skrótami GlazeWM na Alt ani z polskimi literami na AltGr).
-
-| Skrót | Działanie |
-|---|---|
-| Prawy Ctrl (krótko) | włącz / wyłącz przyciemnianie |
-| Prawy Ctrl (przytrzymaj) | chwilowo odwróć: gdy włączone — zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę |
-| Prawy Ctrl + 1…9 | wybierz profil (i włącz) |
-| Prawy Ctrl + przeciągnij myszą (lewy przycisk) | rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej |
-| Prawy Ctrl + kółko | wysokość; tekst: w górę — większy kawałek (linia → zdanie → akapit); element: w górę — większy element (komórka → wiersz → tabela); „aktywne okno” — siła przyciemnienia |
-| Prawy Ctrl + Shift + kółko | szerokość (w linijce, trybie tekstu i elementu — siła przyciemnienia) |
-| Prawy Ctrl + ↓ / ↑ | tekst: następna / poprzednia linia, zdanie albo akapit; element: sąsiedni element — bez ruszania myszą |
-| Prawy Ctrl + M | następny tryb: prostokąt → linijka → tekst → element → aktywne okno |
-| Prawy Ctrl + B | blokada osi — prostokąt rusza się tylko w pionie |
-| Prawy Ctrl + P | przypnij jasny fragment w miejscu / odepnij |
-| Lewy klik na ikonie | włącz / wyłącz |
-
-M, B, P, kółko i przeciąganie działają tylko wtedy, gdy przyciemnienie jest włączone —
-inaczej Ctrl+B/M/P i Ctrl+klik działają w programach normalnie. Strzałki działają tylko
-w trybie tekstu (inaczej Ctrl+strzałki skaczą o słowo, jak zwykle). Inne kombinacje
-z prawym Ctrl (np. Ctrl+C) zawsze działają normalnie. Zmiany rozmiaru zapisują się
-w aktywnym profilu.
-
-## Tryby
-
-- **Prostokąt** — jasny prostokąt podąża za myszką.
-- **Linijka** — poziomy pas na szerokość aktywnego okna (gdy kursor jest poza nim — okna pod kursorem).
-- **Tekst pod myszką** — Dismantle rozpoznaje tekst na ekranie (OCR) i rozjaśnia **linię**,
-  **zdanie** albo **akapit** pod kursorem. Działa w każdym programie: przeglądarka, Claude,
-  PDF-y, Word, slajdy, skany, wideo. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt;
-  gdy przesuniesz kursor na margines, zostaje ostatni fragment. Po przewinięciu strony
-  podświetlenie samo przeskakuje na tekst pod kursorem (po ok. 0,5 s).
-- **Element pod myszką** — jasny zostaje element interfejsu pod kursorem: akapit, obrazek,
-  tabela, komórka, punkt listy, przycisk, panel. Granice podaje Windows przez UI Automation
-  (to samo, z czego korzystają czytniki ekranu), więc są dokładne co do piksela. Kółko z prawym
-  Ctrl przechodzi do większego / mniejszego elementu (komórka → wiersz → tabela), strzałki — do
-  sąsiedniego (gdy sąsiada nie ma, do sąsiada poziom wyżej). Działa w przeglądarkach (Brave,
-  Chrome, Edge), aplikacjach na Electronie (Claude, VS Code), Wordzie i większości programów
-  Windows; w programach bez dostępności (część gier, niektóre PDF-y) pokaże zwykły prostokąt.
-- **Aktywne okno** — jasne tylko okno, w którym pracujesz.
-
-### Jak działa rozpoznawanie tekstu
-
-- Używa wbudowanego OCR Windows (język polski, jeśli jest zainstalowany) — **wszystko dzieje się
-  lokalnie**, nic nie jest wysyłane do internetu.
-- Rozpoznawany jest pas ekranu na całą szerokość monitora i ok. 1100 px wysokości wokół kursora
-  (ok. 0,15 s). Ruch myszy
-  w tym obszarze nie wymaga ponownego OCR; nowy OCR rusza, gdy kursor wyjedzie dalej, gdy
-  przewiniesz stronę albo gdy zmieni się tekst obok podświetlenia. Drobne animacje (kręciołek,
-  zegar, migający kursor) nie uruchamiają OCR, żeby oszczędzać procesor.
-- Akapity i zdania są wyliczane z położenia linii i interpunkcji. Koniec zdania to `.`, `!`, `?`
-  albo `…`, chyba że to skrót („np.”, „m.in.”, „dr”, „tab.”, „s.”), inicjał („J.”), numer punktu
-  na początku wiersza albo dalej jest mała litera lub liczba („s. 15”). Zdanie kończy się też przed
-  punktem listy (rozpoznawana jest także sama kropka „•” obok tekstu) i na twardym złamaniu wiersza
-  (nagłówek, punkt listy bez kropki). Przy nietypowym układzie (tabele, kilka kolumn blisko siebie)
-  może się czasem pomylić.
-- Podświetlone zdanie nie przeskakuje na sąsiednie przy drobnym drganiu myszy — zmienia się
-  dopiero, gdy kursor wyjedzie poza nie.
-- Przyciemnienie jest wyłączone ze zrzutów ekranu i udostępniania ekranu (inaczej OCR
-  widziałby je zamiast tekstu). Efekt uboczny: na zrzutach ekranu (Win+Shift+S) i podczas
-  udostępniania ekranu przyciemnienia nie widać.
-- Diagnostyka: `Dismantle.exe --ocr-debug X Y FOLDER` zapisuje obrazek z zaznaczonymi liniami,
-  akapitami i zdaniem w punkcie (X, Y) oraz raport z podziałem każdego akapitu na zdania;
-  `Dismantle.exe --uia-debug X Y FOLDER` — łańcuch elementów UI Automation pod punktem.
-- Strona testowa z trudnymi przypadkami (skróty, listy, tabela, obrazek): `tests/test-page/index.html`
-  (`python -m http.server 8765 --directory tests/test-page`).
-
-## Ustawienia i profile
-
-Najwygodniej przez okno ustawień. Wszystko trafia do pliku
-`%APPDATA%\Dismantle\config.json` (w oknie ustawień: przycisk *Otwórz config.json*), który można też edytować ręcznie.
-Zmiany są wczytywane od razu po zapisaniu pliku. Jeśli w pliku jest błąd,
-Dismantle pokaże powiadomienie i zostanie przy poprzednich ustawieniach.
-
-Kolejność profili na liście = numer skrótu (pierwszy profil to Prawy Ctrl+1).
-
-Wymiary są w pikselach logicznych (przy skalowaniu 125% wartość 100 = 125 px na ekranie).
-
-| Pole profilu | Znaczenie | Przykład |
-|---|---|---|
-| `name` | nazwa | `"Linijka"` |
-| `mode` | `Spotlight` (prostokąt), `Ruler` (linijka), `Text` (tekst pod myszką), `Element` (element pod myszką), `ActiveWindow` | `"Ruler"` |
-| `textUnit` | tryb tekstu: `Line` (linia), `Sentence` (zdanie), `Paragraph` (akapit) | `"Paragraph"` |
-| `textPadding` | tryb tekstu i elementu: margines wokół podświetlonego tekstu / elementu | `6` |
-| `width`, `height` | rozmiar jasnego fragmentu | `760`, `200` |
-| `offsetX`, `offsetY` | przesunięcie względem kursora (np. żeby kursor nie zasłaniał tekstu) | `0`, `-40` |
-| `cornerRadius` | zaokrąglenie rogów | `18` |
-| `feather` | szerokość miękkiej krawędzi (0 = ostra) | `28` |
-| `dimColor` | kolor przyciemnienia | `"#000000"` |
-| `dimOpacity` | siła przyciemnienia 0–1 | `0.72` |
-| `borderColor` | kolor obwódki i poświaty | `"#5AB4FF"` |
-| `borderWidth` | grubość obwódki (0 = brak) | `2` |
-| `borderOpacity` | krycie obwódki 0–1 | `0.9` |
-| `glow` | zasięg poświaty wokół fragmentu (0 = brak) | `14` |
-| `smoothing` | płynność ruchu w sekundach (0 = natychmiast) | `0.07` |
-| `deadZone` | o ile pikseli musi ruszyć się mysz, zanim ruszy prostokąt | `3` |
-| `axisLock` | `None`, `Vertical` (tylko pion), `Horizontal` | `"None"` |
-| `monitors` | `All` (wszystkie) albo `CursorMonitor` (tylko ten z kursorem) | `"All"` |
-| `rulerSpan` | szerokość linijki: `ActiveWindow`, `WindowUnderCursor`, `Monitor` | `"ActiveWindow"` |
-
-Ustawienia ogólne:
-
-| Pole | Znaczenie |
-|---|---|
-| `activeProfile` | nazwa aktywnego profilu |
-| `dismantleKey` | klawisz Dismantle: `RightCtrl`, `RightShift`, `Apps`, `ScrollLock`, `Pause`, `Insert`, `F13`…`F24` |
-| `holdDelayMs` | po ilu ms przytrzymanie działa jak „zerknięcie” (domyślnie 300) |
-| `fadeMs` | czas płynnego pojawiania się / znikania |
-| `startEnabled` | czy włączać przyciemnianie od razu po starcie |
-| `showOsd` | czy pokazywać krótkie podpowiedzi na dole ekranu |
-
-> Jeśli masz włączony filtr kolorów „Skala szarości” w Windowsie, kolory
-> przyciemnienia i obwódki będą widoczne jako odcienie szarości.
-
-Dziennik błędów: `%APPDATA%\Dismantle\dismantle.log`.
-
-## Plan
-
-1. ✅ Rdzeń: nakładka GPU, prostokąt / linijka / aktywne okno, wygląd, płynny ruch,
-   blokada osi, przypinanie, klawisz Dismantle, profile w JSON, zasobnik, wiele monitorów.
-2. ✅ Okno ustawień z podglądem na żywo, rozciąganie fragmentu myszą.
-3. ✅ Tekst pod myszką: linia / zdanie / akapit (OCR Windows), przechodzenie strzałkami;
-   ✅ element pod myszką (UI Automation).
-4. Wiele przypiętych okienek, timer Pomodoro, rozmycie tła.
-
-## Struktura kodu
+<details>
+<summary><b>Project layout</b></summary>
 
 ```
 src/Dismantle/
-  Program.cs              start, jedna instancja
-  DismantleApp.cs         łączy wszystko: zasobnik, akcje, przebudowa nakładki
-  Config/                 profile i config.json (wczytywanie, zapis, podgląd zmian)
-  Core/FocusController.cs logika: co ma być jasne, wygładzanie, blokada osi
-  Core/Geometry.cs        prostokąty, monitory
-  Rendering/Overlay.hlsl  shader: przyciemnienie, zaokrąglone rogi, miękka krawędź, obwódka
-  Rendering/              okna nakładki i wątek renderujący (Direct3D 11 + DirectComposition)
-  Input/                  haki klawiatury i myszy, klawisz Dismantle
-  UI/                     podpowiedzi na ekranie, ikona
-  UI/Settings/            okno ustawień (WPF, motyw Fluent z Windows 11)
-  Text/                   tekst pod myszką: zrzut ekranu, OCR, linie → akapity → zdania, wątek w tle
-  Element/                element pod myszką: UI Automation, łańcuch elementów, sąsiedzi
-  Assets/Dismantle.ico    ikona programu
-build/
-  package.ps1             paczki do rozesłania (exe z wbudowanym .NET, zip, instalator)
-  installer.iss           instalator Inno Setup
-  make-icon.ps1           generuje ikonę
-.github/workflows/release.yml   wydanie na GitHubie po tagu v*
+  Program.cs, DismantleApp.cs   start-up, single instance, tray, actions
+  Config/                       profiles and config.json (load, save, live reload)
+  Core/                         what stays bright, smoothing, axis lock, geometry
+  Rendering/                    overlay windows and the Direct3D 11 + DirectComposition renderer, HLSL shader
+  Input/                        low-level keyboard and mouse hooks, the Dismantle key
+  Text/                         screen capture, Windows OCR, lines → paragraphs → sentences
+  Element/                      element under the mouse (UI Automation)
+  Localization/                 translations (one JSON file per language)
+  UI/                           tray menu, on-screen hints, settings window, quick tour, shared styles
+build/                          packaging script, Inno Setup installer, icon generator
+tests/test-page/                a page with tricky cases for the text mode
 ```
+</details>
+
+## Translations
+
+Every language is a single JSON file in [`src/Dismantle/Localization`](src/Dismantle/Localization).
+Fixes and new languages are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Privacy
+
+Dismantle doesn't connect to the internet. It reads the screen only while the text mode is on, keeps the result in
+memory, and never saves or sends it anywhere. Settings and the error log stay in `%APPDATA%\Dismantle`.
+
+## License
+
+[MIT](LICENSE). Dismantle uses [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (MIT) for Direct3D
+and DirectComposition, plus the OCR and UI Automation APIs built into Windows.

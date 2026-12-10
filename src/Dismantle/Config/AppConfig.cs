@@ -1,20 +1,28 @@
+using Dismantle.Localization;
+
 namespace Dismantle.Config;
 
 /// <summary>Cała konfiguracja aplikacji (zapisywana w %APPDATA%\Dismantle\config.json).</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     public int Version { get; set; } = CurrentVersion;
 
     /// <summary>Nazwa aktywnego profilu.</summary>
-    public string ActiveProfile { get; set; } = "Prostokąt";
+    public string ActiveProfile { get; set; } = string.Empty;
+
+    /// <summary>Język interfejsu: "auto" (język systemu) albo kod: en, pl, de, fr, es, it, ru.</summary>
+    public string Language { get; set; } = "auto";
+
+    /// <summary>Język rozpoznawania tekstu (OCR): "auto" albo tag języka zainstalowanego w Windows (np. "pl", "en-US").</summary>
+    public string OcrLanguage { get; set; } = "auto";
 
     /// <summary>
     /// "Klawisz Dismantle": krótkie naciśnięcie włącza/wyłącza, przytrzymanie chwilowo odwraca stan,
-    /// a w połączeniu z innymi klawiszami wywołuje akcje (1–9, M, B, P, kółko myszy).
+    /// a w połączeniu z innymi klawiszami wywołuje akcje (1–9, M, B, P, strzałki, kółko myszy).
     /// Nazwy: RightCtrl, RightShift, Apps, ScrollLock, Pause, Insert, F13…F24
-    /// (prawy Alt odpada — na polskiej klawiaturze to AltGr do polskich liter).
+    /// (prawy Alt odpada — na wielu klawiaturach to AltGr do znaków narodowych).
     /// </summary>
     public string DismantleKey { get; set; } = "RightCtrl";
 
@@ -29,6 +37,9 @@ public sealed class AppConfig
 
     /// <summary>Czy pokazywać krótkie podpowiedzi na ekranie (np. "Tryb: Linijka").</summary>
     public bool ShowOsd { get; set; } = true;
+
+    /// <summary>Czy samouczek był już pokazany (przy pierwszym uruchomieniu pokazuje się sam).</summary>
+    public bool TourCompleted { get; set; }
 
     public List<Profile> Profiles { get; set; } = [];
 
@@ -55,6 +66,7 @@ public sealed class AppConfig
             if (Profiles.All(p => p.Mode != FocusMode.Element)) Profiles.Add(CreateElementProfile());
             Version = 3;
         }
+        // Wersja 4: język interfejsu i samouczek (pokazany raz po aktualizacji).
         if (Version < CurrentVersion) Version = CurrentVersion;
 
         foreach (var p in Profiles) p.Normalize();
@@ -72,8 +84,11 @@ public sealed class AppConfig
         HoldDelayMs = Math.Clamp(HoldDelayMs, 100, 2000);
         FadeMs = Math.Clamp(FadeMs, 0, 2000);
         if (string.IsNullOrWhiteSpace(DismantleKey)) DismantleKey = "RightCtrl";
+        if (string.IsNullOrWhiteSpace(Language)) Language = "auto";
+        if (string.IsNullOrWhiteSpace(OcrLanguage)) OcrLanguage = "auto";
     }
 
+    /// <summary>Domyślna konfiguracja — nazwy profili w bieżącym języku interfejsu.</summary>
     public static AppConfig CreateDefault()
     {
         var cfg = new AppConfig();
@@ -84,7 +99,7 @@ public sealed class AppConfig
 
     public static Profile CreateTextProfile() => new()
     {
-        Name = "Akapit pod myszką",
+        Name = Loc.T("profile.default.paragraph"),
         Mode = FocusMode.Text,
         TextUnit = TextUnit.Paragraph,
         TextPadding = 8,
@@ -96,7 +111,7 @@ public sealed class AppConfig
 
     public static Profile CreateElementProfile() => new()
     {
-        Name = "Element pod myszką",
+        Name = Loc.T("profile.default.element"),
         Mode = FocusMode.Element,
         TextPadding = 6,
         CornerRadius = 10,
@@ -109,7 +124,7 @@ public sealed class AppConfig
     {
         yield return new Profile
         {
-            Name = "Prostokąt",
+            Name = Loc.T("profile.default.spotlight"),
             Mode = FocusMode.Spotlight,
             Width = 760,
             Height = 200,
@@ -119,7 +134,7 @@ public sealed class AppConfig
         };
         yield return new Profile
         {
-            Name = "Linijka",
+            Name = Loc.T("profile.default.ruler"),
             Mode = FocusMode.Ruler,
             Height = 96,
             CornerRadius = 10,
@@ -127,9 +142,20 @@ public sealed class AppConfig
             DimOpacity = 0.75,
             AxisLock = AxisLock.Vertical,
         };
+        yield return CreateTextProfile();
+        yield return CreateElementProfile();
         yield return new Profile
         {
-            Name = "Prostokąt z obwódką",
+            Name = Loc.T("profile.default.window"),
+            Mode = FocusMode.ActiveWindow,
+            CornerRadius = 8,
+            Feather = 0,
+            DimOpacity = 0.6,
+            Smoothing = 0.09,
+        };
+        yield return new Profile
+        {
+            Name = Loc.T("profile.default.outlined"),
             Mode = FocusMode.Spotlight,
             Width = 1000,
             Height = 360,
@@ -142,16 +168,5 @@ public sealed class AppConfig
             BorderOpacity = 0.9,
             Glow = 14,
         };
-        yield return new Profile
-        {
-            Name = "Aktywne okno",
-            Mode = FocusMode.ActiveWindow,
-            CornerRadius = 8,
-            Feather = 0,
-            DimOpacity = 0.6,
-            Smoothing = 0.09,
-        };
-        yield return CreateTextProfile();
-        yield return CreateElementProfile();
     }
 }

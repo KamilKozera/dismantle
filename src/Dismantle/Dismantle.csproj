@@ -21,6 +21,14 @@
     <Product>Dismantle</Product>
     <Description>Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej się skupić.</Description>
     <ApplicationIcon>Assets\Dismantle.ico</ApplicationIcon>
+
+    <!-- Program w zasobniku: mało pamięci i wątków ważniejsze niż przepustowość GC.
+         Bez współbieżnego GC (brak osobnego wątku tła), bez instrumentacji PGO. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+
+    <!-- Tylko języki, które obsługuje Dismantle (tłumaczenia komunikatów .NET/WPF dla pozostałych są zbędne). -->
+    <SatelliteResourceLanguages>en;pl;de;fr;es;it;ru</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,6 +40,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Rendering\Overlay.hlsl" LogicalName="Dismantle.Overlay.hlsl" />
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Dismantle.Localization.%(Filename).json" />
   </ItemGroup>
 
   <ItemGroup>

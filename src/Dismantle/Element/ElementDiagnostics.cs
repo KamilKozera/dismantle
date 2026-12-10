@@ -27,7 +27,7 @@ internal static class ElementDiagnostics
                 var chain = ElementTracker.BuildChain(el);
                 var monitor = Monitors.FromPoint(Monitors.GetAll(), x, y);
                 int def = ElementTracker.DefaultLevel(chain, monitor.Scale);
-                report.AppendLine($"Punkt ({x},{y}), {sw.ElapsedMilliseconds} ms, elementów: {chain.Count}, domyślny: {def}");
+                report.AppendLine($"Point ({x},{y}), {sw.ElapsedMilliseconds} ms, elements: {chain.Count}, default: {def}");
                 for (int i = 0; i < chain.Count; i++)
                 {
                     var c = chain[i];
@@ -38,7 +38,7 @@ internal static class ElementDiagnostics
             }
             catch (Exception ex)
             {
-                report.AppendLine($"Błąd: {ex}");
+                report.AppendLine($"Error: {ex}");
             }
         });
         thread.SetApartmentState(ApartmentState.MTA);

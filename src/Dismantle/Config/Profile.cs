@@ -58,7 +58,7 @@ public enum RulerSpan
 /// </summary>
 public sealed class Profile
 {
-    public string Name { get; set; } = "Profil";
+    public string Name { get; set; } = "Profile";
     public FocusMode Mode { get; set; } = FocusMode.Spotlight;
 
     // Rozmiar i położenie jasnego fragmentu
@@ -118,21 +118,21 @@ public sealed class Profile
     [JsonIgnore]
     public string ModeDisplayName => ModeName(Mode);
 
-    public static string ModeName(FocusMode mode) => mode switch
-    {
-        FocusMode.Spotlight => "Prostokąt",
-        FocusMode.Ruler => "Linijka",
-        FocusMode.ActiveWindow => "Aktywne okno",
-        FocusMode.Text => "Tekst pod myszką",
-        FocusMode.Element => "Element pod myszką",
-        _ => mode.ToString(),
-    };
+    /// <summary>Nazwa trybu w bieżącym języku interfejsu.</summary>
+    public static string ModeName(FocusMode mode) => Localization.Loc.T($"mode.{mode}");
 
-    public static string UnitName(TextUnit unit) => unit switch
+    /// <summary>Nazwa jednostki tekstu (linia / zdanie / akapit) w bieżącym języku.</summary>
+    public static string UnitName(TextUnit unit) => Localization.Loc.T($"unit.{unit}");
+
+    /// <summary>Ikona trybu (znak z czcionki Segoe Fluent Icons / Segoe MDL2 Assets).</summary>
+    public static string ModeGlyph(FocusMode mode) => mode switch
     {
-        TextUnit.Line => "Linia",
-        TextUnit.Sentence => "Zdanie",
-        _ => "Akapit",
+        FocusMode.Spotlight => "",   // ramka / wycinek
+        FocusMode.Ruler => "",       // linijka (wiersz)
+        FocusMode.Text => "",        // tekst
+        FocusMode.Element => "",     // zaznacz wszystko / element
+        FocusMode.ActiveWindow => "", // okno
+        _ => "",
     };
 
     [JsonIgnore]

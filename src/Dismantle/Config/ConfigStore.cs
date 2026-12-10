@@ -32,7 +32,7 @@ public sealed class ConfigStore : IDisposable
     public ConfigStore(SynchronizationContext ui)
     {
         _ui = ui;
-        Directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dismantle");
+        Directory = Util.AppPaths.Directory;
         FilePath = Path.Combine(Directory, "config.json");
 
         _saveTimer = new System.Windows.Forms.Timer { Interval = 800 };
@@ -84,7 +84,7 @@ public sealed class ConfigStore : IDisposable
                 try { File.Copy(FilePath, backup, overwrite: true); } catch { /* ignoruj */ }
                 Config = AppConfig.CreateDefault();
                 Save();
-                _ui.Post(_ => ReloadFailed?.Invoke($"{ex.Message}\nKopia zepsutego pliku: {backup}"), null);
+                _ui.Post(_ => ReloadFailed?.Invoke(Localization.Loc.T("error.config.backup", ex.Message, backup)), null);
             }
         }
         else
@@ -133,6 +133,15 @@ public sealed class ConfigStore : IDisposable
         return Config;
     }
 
+    /// <summary>Podmień całą konfigurację (np. „Przywróć domyślne”) i zapisz.</summary>
+    public AppConfig Replace(AppConfig config)
+    {
+        config.Normalize();
+        Config = config;
+        Save();
+        return Config;
+    }
+
     private static AppConfig Parse(string text) => Parse(text, out _);
 
     /// <summary>
@@ -141,7 +150,7 @@ public sealed class ConfigStore : IDisposable
     /// </summary>
     private void MigrateFromOldName()
     {
-        if (File.Exists(FilePath)) return;
+        if (File.Exists(FilePath) || !Util.AppPaths.IsDefault) return;
         var oldFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dimmer", "config.json");
         try
         {
@@ -155,7 +164,7 @@ public sealed class ConfigStore : IDisposable
 
     private static AppConfig Parse(string text, out bool migrated)
     {
-        var cfg = JsonSerializer.Deserialize<AppConfig>(text, JsonOptions) ?? throw new InvalidDataException("Pusty plik konfiguracji.");
+        var cfg = JsonSerializer.Deserialize<AppConfig>(text, JsonOptions) ?? throw new InvalidDataException("Empty configuration file.");
 
         // Stara nazwa pola z czasów "Dimmer": dimmerKey → dismantleKey.
         bool renamedKey = false;
@@ -165,6 +174,13 @@ public sealed class ConfigStore : IDisposable
             cfg.DismantleKey = oldKey.GetValue<string>();
             renamedKey = true;
         }
+
+        // Wersje sprzed 4 były tylko po polsku — zostaw użytkownikowi polski zamiast nagłej zmiany na język systemu.
+        if (cfg.Version < 4 && (string.IsNullOrWhiteSpace(cfg.Language) || cfg.Language.Equals("auto", StringComparison.OrdinalIgnoreCase)))
+            cfg.Language = "pl";
+
+        // Język ustaw przed uzupełnianiem (nowe profile dostają nazwy w języku użytkownika).
+        Localization.Loc.Instance.SetLanguage(cfg.Language);
 
         int version = cfg.Version;
         cfg.Normalize();

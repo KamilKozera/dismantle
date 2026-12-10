@@ -5,8 +5,7 @@ namespace Dismantle.Util;
 internal static class Log
 {
     private static readonly object Lock = new();
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Dismantle", "dismantle.log");
+    private static readonly string FilePath = AppPaths.LogFile;
 
     public static void Write(string message)
     {

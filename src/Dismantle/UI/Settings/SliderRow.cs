@@ -5,16 +5,19 @@ using System.Windows.Input;
 
 namespace Dismantle.UI.Settings;
 
-/// <summary>Wiersz ustawień: etykieta, suwak, pole z liczbą i jednostka.</summary>
+/// <summary>
+/// Wiersz z suwakiem: nazwa i wartość (do wpisania) u góry, krótki opis, suwak na całą szerokość.
+/// Taki układ działa w każdej szerokości okna.
+/// </summary>
 public sealed class SliderRow : UserControl
 {
     public static readonly DependencyProperty HeaderProperty = DependencyProperty.Register(
         nameof(Header), typeof(string), typeof(SliderRow),
-        new PropertyMetadata(string.Empty, (d, e) => ((SliderRow)d)._label.Text = (string)e.NewValue));
+        new PropertyMetadata(string.Empty, (d, e) => ((SliderRow)d)._label.Text = e.NewValue as string ?? string.Empty));
 
     public static readonly DependencyProperty UnitProperty = DependencyProperty.Register(
         nameof(Unit), typeof(string), typeof(SliderRow),
-        new PropertyMetadata(string.Empty, (d, e) => ((SliderRow)d)._unit.Text = (string)e.NewValue));
+        new PropertyMetadata(string.Empty, (d, e) => ((SliderRow)d)._unit.Text = e.NewValue as string ?? string.Empty));
 
     public static readonly DependencyProperty MinimumProperty = DependencyProperty.Register(
         nameof(Minimum), typeof(double), typeof(SliderRow),
@@ -40,37 +43,56 @@ public sealed class SliderRow : UserControl
 
     public static readonly DependencyProperty HintProperty = DependencyProperty.Register(
         nameof(Hint), typeof(string), typeof(SliderRow),
-        new PropertyMetadata(null, (d, e) => ((SliderRow)d)._label.ToolTip = e.NewValue));
+        new PropertyMetadata(null, (d, e) =>
+        {
+            var row = (SliderRow)d;
+            var text = e.NewValue as string;
+            row._hint.Text = text ?? string.Empty;
+            row._hint.Visibility = string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
+        }));
 
-    private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _label;
+    private readonly TextBlock _hint;
     private readonly Slider _slider = new()
     {
         VerticalAlignment = VerticalAlignment.Center,
         IsSnapToTickEnabled = true,
         IsMoveToPointEnabled = true,
         TickPlacement = System.Windows.Controls.Primitives.TickPlacement.None,
-        Margin = new Thickness(8, 0, 12, 0),
+        Margin = new Thickness(0, 6, 0, 0),
     };
-    private readonly TextBox _box = new() { VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
-    private readonly TextBlock _unit = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0), Opacity = 0.7 };
+    private readonly TextBox _box = new() { Width = 72, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right };
+    private readonly TextBlock _unit = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), MinWidth = 22 };
     private bool _updating;
 
     public SliderRow()
     {
-        var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+        _label = new TextBlock { Style = WpfHost.Style("BodyText"), VerticalAlignment = VerticalAlignment.Center };
+        _hint = new TextBlock { Style = WpfHost.Style("SecondaryText"), Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
+        _unit.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+
+        var grid = new Grid { Margin = new Thickness(0, 10, 0, 10) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-        Grid.SetColumn(_label, 0);
-        Grid.SetColumn(_slider, 1);
-        Grid.SetColumn(_box, 2);
-        Grid.SetColumn(_unit, 3);
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var valuePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        valuePanel.Children.Add(_box);
+        valuePanel.Children.Add(_unit);
+
+        Grid.SetColumn(valuePanel, 1);
+        Grid.SetRow(_hint, 1);
+        Grid.SetColumnSpan(_hint, 2);
+        Grid.SetRow(_slider, 2);
+        Grid.SetColumnSpan(_slider, 2);
         grid.Children.Add(_label);
+        grid.Children.Add(valuePanel);
+        grid.Children.Add(_hint);
         grid.Children.Add(_slider);
-        grid.Children.Add(_box);
-        grid.Children.Add(_unit);
         Content = grid;
+        Focusable = false;
 
         _slider.ValueChanged += (_, e) =>
         {
@@ -81,9 +103,20 @@ public sealed class SliderRow : UserControl
         {
             if (e.Key == Key.Enter) CommitText();
             else if (e.Key == Key.Escape) ShowValue(Value);
+            else if (e.Key is Key.Up or Key.Down)
+            {
+                // Strzałki w polu: krok w górę / w dół (z Shift — dziesięć kroków).
+                double step = Step * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 1);
+                Commit(Value + (e.Key == Key.Up ? step : -step));
+                _box.Text = Format(Value);
+                _box.SelectAll();
+                e.Handled = true;
+            }
         };
         _box.LostKeyboardFocus += (_, _) => CommitText();
         _box.GotKeyboardFocus += (_, _) => _box.SelectAll();
+        AutomationPropertiesHelper.Label(_slider, _label);
+        AutomationPropertiesHelper.Label(_box, _label);
     }
 
     public string Header { get => (string)GetValue(HeaderProperty); set => SetValue(HeaderProperty, value); }
@@ -109,6 +142,7 @@ public sealed class SliderRow : UserControl
     private void Commit(double value)
     {
         value = Math.Clamp(value, Minimum, Maximum);
+        if (Step > 0) value = Math.Round(value / Step) * Step;
         _updating = true;
         try { Value = value; }
         finally { _updating = false; }
@@ -118,16 +152,20 @@ public sealed class SliderRow : UserControl
 
     private void CommitText()
     {
-        var text = _box.Text.Trim().Replace(',', '.').TrimEnd('%');
+        var text = _box.Text.Trim().Replace(',', '.').TrimEnd('%').Trim();
         if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v))
         {
             if (Math.Abs(v - Value) > 1e-9) Commit(v);
+            else ShowValue(Value);
         }
         else
         {
             ShowValue(Value);
         }
     }
+
+    private string Format(double value) =>
+        Step < 1 ? value.ToString("0.##", CultureInfo.InvariantCulture) : value.ToString("0", CultureInfo.InvariantCulture);
 
     private void ShowValue(double value)
     {
@@ -136,12 +174,18 @@ public sealed class SliderRow : UserControl
         try
         {
             _slider.Value = value;
-            if (!_box.IsKeyboardFocused)
-                _box.Text = Step < 1 ? value.ToString("0.##", CultureInfo.InvariantCulture) : value.ToString("0", CultureInfo.InvariantCulture);
+            if (!_box.IsKeyboardFocused) _box.Text = Format(value);
         }
         finally
         {
             _updating = prev;
         }
     }
+}
+
+/// <summary>Czytniki ekranu: pole i suwak dostają nazwę z etykiety wiersza.</summary>
+internal static class AutomationPropertiesHelper
+{
+    public static void Label(UIElement element, TextBlock label) =>
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(element, label);
 }

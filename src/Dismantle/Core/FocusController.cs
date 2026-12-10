@@ -1,5 +1,6 @@
 using Dismantle.Config;
 using Dismantle.Element;
+using Dismantle.Localization;
 using Dismantle.Native;
 using Dismantle.Text;
 
@@ -126,7 +127,7 @@ public sealed class FocusController
         lock (_lock)
         {
             bool active = _mode == FocusMode.Text && (_enabled ^ _invertHeld) && !_frozen && _monitors.Count > 0;
-            return new TextRequest(active, _profile.TextUnit, _profile.TextPadding, _monitors);
+            return new TextRequest(active, _profile.TextUnit, _profile.TextPadding, _monitors, _config.OcrLanguage, Loc.Instance.Language);
         }
     }
 
@@ -155,14 +156,20 @@ public sealed class FocusController
         }
     }
 
-    /// <summary>Okna, które zawsze mają zostać jasne (np. okno ustawień).</summary>
-    public void SetBrightWindows(IEnumerable<IntPtr> handles)
+    /// <summary>Okno, które ma zawsze zostać jasne (np. okno ustawień albo samouczek).</summary>
+    public void AddBrightWindow(IntPtr hwnd)
     {
+        if (hwnd == IntPtr.Zero) return;
         lock (_lock)
         {
-            _brightWindows.Clear();
-            _brightWindows.AddRange(handles.Where(h => h != IntPtr.Zero));
+            if (!_brightWindows.Contains(hwnd)) _brightWindows.Add(hwnd);
         }
+        Changed?.Invoke();
+    }
+
+    public void RemoveBrightWindow(IntPtr hwnd)
+    {
+        lock (_lock) _brightWindows.Remove(hwnd);
         Changed?.Invoke();
     }
 
@@ -324,11 +331,11 @@ public sealed class FocusController
     }
 
     /// <summary>
-    /// Kółko myszy z klawiszem Dismantle. Zwraca opis zmiany do pokazania na ekranie (albo null, gdy nic się nie zmieniło).
+    /// Kółko myszy z klawiszem Dismantle. Zwraca informację do pokazania na ekranie (albo null, gdy nic się nie zmieniło).
     /// </summary>
-    public string? AdjustWithWheel(double notches, bool shift)
+    public Feedback? AdjustWithWheel(double notches, bool shift)
     {
-        string? result;
+        Feedback result;
         lock (_lock)
         {
             var p = _profile;
@@ -338,7 +345,7 @@ public sealed class FocusController
             if (opacity)
             {
                 p.DimOpacity = Math.Clamp(Math.Round(p.DimOpacity + 0.05 * notches, 2), 0.05, 1.0);
-                result = $"Przyciemnienie: {p.DimOpacity * 100:0}%";
+                result = new Feedback(Loc.T("osd.dim", p.DimOpacity * 100), p.Name, Glyph: Glyphs.Brightness);
             }
             else if (_mode == FocusMode.Text)
             {
@@ -348,17 +355,17 @@ public sealed class FocusController
                 int step = Math.Sign(_unitWheel);
                 _unitWheel = 0;
                 p.TextUnit = (TextUnit)Math.Clamp((int)p.TextUnit + step, (int)TextUnit.Line, (int)TextUnit.Paragraph);
-                result = $"Podświetlaj: {Profile.UnitName(p.TextUnit)}";
+                result = new Feedback(Profile.UnitName(p.TextUnit), Loc.T("osd.unit.hint"), FocusMode.Text);
             }
             else if (shift)
             {
                 p.Width = Math.Clamp(Math.Round(p.Width * factor), 40, 8000);
-                result = $"Szerokość: {p.Width:0}";
+                result = new Feedback(Loc.T("osd.width", p.Width), p.Name, Glyph: Glyphs.Resize);
             }
             else
             {
                 p.Height = Math.Clamp(Math.Round(p.Height * factor), 16, 8000);
-                result = $"Wysokość: {p.Height:0}";
+                result = new Feedback(Loc.T("osd.height", p.Height), p.Name, Glyph: Glyphs.Resize);
             }
         }
         Changed?.Invoke();
@@ -406,13 +413,18 @@ public sealed class FocusController
         Changed?.Invoke();
     }
 
-    /// <summary>Tekst z aktualnym rozmiarem (do podpowiedzi podczas rozciągania).</summary>
-    public string SizeText
+    /// <summary>Aktualny rozmiar (do podpowiedzi podczas rozciągania).</summary>
+    public Feedback SizeFeedback
     {
         get
         {
             lock (_lock)
-                return _mode == FocusMode.Ruler ? $"Wysokość: {_profile.Height:0}" : $"{_profile.Width:0} × {_profile.Height:0}";
+            {
+                var title = _mode == FocusMode.Ruler
+                    ? Loc.T("osd.height", _profile.Height)
+                    : Loc.T("osd.size", _profile.Width, _profile.Height);
+                return new Feedback(title, _profile.Name, Glyph: Glyphs.Resize);
+            }
         }
     }
 

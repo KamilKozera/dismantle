@@ -1,0 +1,21 @@
+name: Idea or feature request
+description: Suggest something that would help you focus
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in your way?
+      description: Describe the situation, for example the app, the kind of text and what distracts you.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea for a solution. Sketches and screenshots are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Anything else?
+      description: Workarounds you use today, similar tools, or anything else worth knowing.

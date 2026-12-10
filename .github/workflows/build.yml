@@ -1,0 +1,55 @@
+# Builds Dismantle on every push and pull request, checks the translation files,
+# and keeps the published program as an artifact for testing.
+
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check translations
+        shell: pwsh
+        run: |
+          $dir = 'src/Dismantle/Localization'
+          $en = Get-Content "$dir/en.json" -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+          $pattern = '\{\d+(?::[^}]*)?\}'
+          $failed = $false
+          foreach ($file in Get-ChildItem "$dir/*.json") {
+            $t = Get-Content $file -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+            foreach ($key in $en.Keys) {
+              if (-not $t.ContainsKey($key)) { Write-Host "::error::$($file.Name): missing '$key'"; $failed = $true; continue }
+              $a = ([regex]::Matches($en[$key], $pattern) | ForEach-Object Value | Sort-Object) -join ','
+              $b = ([regex]::Matches($t[$key], $pattern) | ForEach-Object Value | Sort-Object) -join ','
+              if ($a -ne $b) { Write-Host "::error::$($file.Name): placeholders differ in '$key' ($a vs $b)"; $failed = $true }
+            }
+            foreach ($key in $t.Keys) { if (-not $en.ContainsKey($key)) { Write-Host "::error::$($file.Name): unknown key '$key'"; $failed = $true } }
+          }
+          if ($failed) { exit 1 }
+          Write-Host 'All translation files match en.json.'
+
+      - name: Build
+        run: dotnet publish src/Dismantle -c Release -o publish --nologo
+
+      - name: Keep the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dismantle-${{ github.sha }}
+          path: publish/
+          retention-days: 14

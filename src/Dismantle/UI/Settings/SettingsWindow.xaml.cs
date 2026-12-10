@@ -1,5 +1,5 @@
-using System.IO;
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,93 +8,115 @@ using System.Windows.Media.Imaging;
 using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Input;
+using Dismantle.Localization;
+using Dismantle.Text;
+using Dismantle.UI.Controls;
 using Dismantle.Util;
 
 namespace Dismantle.UI.Settings;
 
 /// <summary>
-/// Okno ustawień. Każda zmiana od razu trafia do FocusController (widać ją na ekranie)
-/// i zapisuje się w config.json. "Cofnij zmiany" przywraca stan z chwili otwarcia okna.
+/// Okno ustawień w stylu Windows 11: nawigacja po lewej, karty ustawień, podgląd profilu na żywo.
+/// Każda zmiana od razu trafia do nakładki i zapisuje się sama; „Cofnij zmiany” wraca do stanu z chwili otwarcia.
 /// </summary>
 public partial class SettingsWindow : Window
 {
-    private readonly ConfigStore _store;
-    private readonly FocusController _controller;
-    private readonly Action _onGeneralChanged;
-    private readonly Action<AppConfig> _onConfigReplaced;
+    private const double CompactNavWidth = 900;   // poniżej: pasek boczny tylko z ikonami
+    private const double StackedProfilesWidth = 740; // poniżej: lista profili nad edycją
+
+    private readonly SettingsHost _host;
     private readonly string _snapshot;
-    private readonly bool _wasEnabled;
+    private readonly Dictionary<string, FrameworkElement> _pages;
+    private readonly List<TextBlock> _navLabels = new();
+    private readonly Dictionary<FocusMode, RadioButton> _modeTiles = new();
     private Profile? _selected;
     private bool _loading;
+    private bool _compactNav;
+    private bool _stacked;
+    private IntPtr _hwnd;
 
-    internal SettingsWindow(ConfigStore store, FocusController controller, Action onGeneralChanged, Action<AppConfig> onConfigReplaced, string ocrStatus)
+    internal SettingsWindow(SettingsHost host)
     {
-        _store = store;
-        _controller = controller;
-        _onGeneralChanged = onGeneralChanged;
-        _onConfigReplaced = onConfigReplaced;
-
-        ThemeMode = ThemeMode.System;
+        _host = host;
         InitializeComponent();
-
-        _snapshot = store.TakeSnapshot();
-        _wasEnabled = controller.Enabled;
+        _snapshot = Store.TakeSnapshot();
 
         using (var icon = IconFactory.Create(true, 64))
-            Icon = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        {
+            var source = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            Icon = source;
+            BrandIcon.Source = source;
+            AboutIcon.Source = source;
+        }
 
-        FillCombo(ModeBox,
-            (FocusMode.Spotlight, "Prostokąt za myszką"),
-            (FocusMode.Ruler, "Linijka do czytania"),
-            (FocusMode.Text, "Tekst pod myszką (linia / zdanie / akapit)"),
-            (FocusMode.Element, "Element pod myszką (obrazek, tabela, ramka…)"),
-            (FocusMode.ActiveWindow, "Tylko aktywne okno"));
-        FillCombo(TextUnitBox,
-            (TextUnit.Line, "Linia"),
-            (TextUnit.Sentence, "Zdanie"),
-            (TextUnit.Paragraph, "Akapit"));
-        OcrStatusText.Text = $"Rozpoznawanie tekstu (OCR Windows): {ocrStatus}. Działa lokalnie, nic nie jest wysyłane do internetu.";
-        FillCombo(AxisBox,
-            (AxisLock.None, "Brak — ruch w każdą stronę"),
-            (AxisLock.Vertical, "Tylko w pionie"),
-            (AxisLock.Horizontal, "Tylko w poziomie"));
-        FillCombo(MonitorsBox,
-            (MonitorPolicy.All, "Wszystkie monitory"),
-            (MonitorPolicy.CursorMonitor, "Tylko monitor z kursorem"));
-        FillCombo(RulerSpanBox,
-            (RulerSpan.ActiveWindow, "Szerokość aktywnego okna"),
-            (RulerSpan.WindowUnderCursor, "Szerokość okna pod kursorem"),
-            (RulerSpan.Monitor, "Cały monitor"));
-        foreach (var (value, display) in DismantleKeyHandler.SupportedKeys)
-            KeyBox.Items.Add(new ComboBoxItem { Content = display, Tag = value });
+        _pages = new()
+        {
+            ["home"] = HomePage,
+            ["profiles"] = ProfilesPage,
+            ["shortcuts"] = ShortcutsPage,
+            ["general"] = GeneralPage,
+            ["about"] = AboutPage,
+        };
 
-        PathText.Text = $"Ustawienia: {store.FilePath}\nDziennik błędów: {Path.Combine(store.Directory, "dismantle.log")}";
-
+        BuildNavigation();
+        BuildModeTiles();
         WireEvents();
         LoadAll();
+        ShowPage("home");
 
+        var version = typeof(SettingsWindow).Assembly.GetName().Version ?? new Version(1, 0, 0);
+        VersionText.Text = Loc.T("about.version", $"{version.Major}.{version.Minor}.{version.Build}");
+        FilesCard.Description = Store.FilePath;
+        LogCard.Description = AppPaths.LogFile;
+
+        Loc.Instance.LanguageChanged += OnLanguageChanged;
         SourceInitialized += (_, _) =>
         {
-            _controller.SetBrightWindows([new WindowInteropHelper(this).Handle]);
-            ApplyPreview();
+            _hwnd = new WindowInteropHelper(this).Handle;
+            Controller.AddBrightWindow(_hwnd);
         };
         Closed += (_, _) =>
         {
-            _controller.SetBrightWindows([]);
-            if (PreviewCheck.IsChecked == true) _controller.SetEnabled(_wasEnabled);
-            _store.Save();
+            Loc.Instance.LanguageChanged -= OnLanguageChanged;
+            Controller.RemoveBrightWindow(_hwnd);
+            Store.Save();
         };
+        SizeChanged += (_, _) => UpdateResponsive();
+        ProfilesPage.SizeChanged += (_, _) => UpdateResponsive();
     }
 
-    // ---------------- Publiczne: odświeżanie z zewnątrz ----------------
+    private ConfigStore Store => _host.Store;
+    private FocusController Controller => _host.Controller;
+    private string KeyName => DismantleKeyHandler.KeyDisplayName(Store.Config.DismantleKey);
+
+    // ---------------- Z zewnątrz ----------------
+
+    /// <summary>Pokaż stronę: home, profiles, shortcuts, general, about.</summary>
+    internal void ShowPage(string page)
+    {
+        if (!_pages.ContainsKey(page)) page = "home";
+        foreach (var (key, element) in _pages)
+            element.Visibility = key == page ? Visibility.Visible : Visibility.Collapsed;
+        foreach (ListBoxItem item in NavList.Items)
+        {
+            if ((string)item.Tag == page && !item.IsSelected)
+            {
+                bool prev = _loading;
+                _loading = true;
+                item.IsSelected = true;
+                _loading = prev;
+            }
+        }
+        UpdateResponsive();
+    }
 
     /// <summary>Konfiguracja została podmieniona (np. edycja config.json) — wczytaj wszystko od nowa.</summary>
     internal void ReloadFromStore() => LoadAll();
 
-    /// <summary>Rozmiar zmieniony kółkiem lub przeciąganiem — odśwież suwaki.</summary>
+    /// <summary>Rozmiar albo profil zmieniony skrótem — odśwież wartości.</summary>
     internal void RefreshValues()
     {
-        var active = _controller.Profile;
+        var active = Controller.Profile;
         if (!ReferenceEquals(active, _selected))
         {
             LoadAll();
@@ -103,6 +125,192 @@ public partial class SettingsWindow : Window
         LoadProfile();
     }
 
+    /// <summary>Włączono / wyłączono przyciemnianie albo zmieniono tryb (np. klawiszem).</summary>
+    internal void RefreshState()
+    {
+        bool on = Controller.Enabled;
+        HeroToggle.IsChecked = on;
+        ScreenToggle.IsChecked = on;
+        HeroIcon.Mode = Controller.Mode;
+        var p = Controller.Profile;
+        HeroTitle.Text = Loc.T(on ? "home.hero.on" : "home.hero.off");
+        HeroText.Text = on
+            ? Loc.T("home.hero.on.desc", p.Name, Profile.ModeName(Controller.Mode), KeyName)
+            : Loc.T("home.hero.off.desc", KeyName);
+        if (!ReferenceEquals(HomeProfileBox.SelectedItem is ComboBoxItem { Tag: Profile sel } ? sel : null, p))
+        {
+            bool prev = _loading;
+            _loading = true;
+            SelectComboTag(HomeProfileBox, p);
+            _loading = prev;
+        }
+    }
+
+    // ---------------- Budowanie widoku ----------------
+
+    private void BuildNavigation()
+    {
+        (string Key, string Glyph)[] pages =
+        [
+            ("home", Glyphs.Home),
+            ("profiles", Glyphs.Profiles),
+            ("shortcuts", Glyphs.Keyboard),
+            ("general", Glyphs.Settings),
+            ("about", Glyphs.Info),
+        ];
+        foreach (var (key, glyph) in pages)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Style = WpfHost.Style("IconText"), Text = glyph, FontSize = 16, Width = 20 });
+            var label = WpfHost.Text($"nav.{key}");
+            label.Margin = new Thickness(14, 0, 0, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.FontSize = 14;
+            _navLabels.Add(label);
+            row.Children.Add(label);
+            var item = new ListBoxItem { Content = row, Tag = key };
+            item.Localized(ToolTipProperty, $"nav.{key}");
+            ToolTipService.SetIsEnabled(item, false);
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(item, label);
+            NavList.Items.Add(item);
+        }
+    }
+
+    private void BuildModeTiles()
+    {
+        foreach (var mode in new[] { FocusMode.Spotlight, FocusMode.Ruler, FocusMode.Text, FocusMode.Element, FocusMode.ActiveWindow })
+        {
+            var panel = new StackPanel();
+            var icon = new ModeIcon { Mode = mode, Width = 26, Height = 26, HorizontalAlignment = HorizontalAlignment.Left };
+            icon.SetResourceReference(ModeIcon.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+            panel.Children.Add(icon);
+            var name = WpfHost.Text($"mode.{mode}", "BodyText");
+            name.FontWeight = FontWeights.SemiBold;
+            name.Margin = new Thickness(0, 10, 0, 2);
+            panel.Children.Add(name);
+            var desc = WpfHost.Text($"mode.{mode}.short", "SecondaryText");
+            panel.Children.Add(desc);
+
+            var tile = new RadioButton { Style = WpfHost.Style("ModeTileStyle"), Content = panel, Tag = mode };
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(tile, name);
+            tile.Checked += (_, _) =>
+            {
+                if (_loading) return;
+                EditProfile(p => p.Mode = mode);
+                UpdateModeUi();
+                RefreshList();
+                _host.GeneralChanged();
+            };
+            _modeTiles[mode] = tile;
+            ModeTiles.Children.Add(tile);
+        }
+    }
+
+    /// <summary>Listy rozwijane z tekstami w bieżącym języku (zachowują zaznaczenie).</summary>
+    private void FillCombos()
+    {
+        bool prev = _loading;
+        _loading = true;
+        try
+        {
+            FillCombo(RulerSpanBox,
+                (RulerSpan.ActiveWindow, Loc.T("rulerSpan.ActiveWindow")),
+                (RulerSpan.WindowUnderCursor, Loc.T("rulerSpan.WindowUnderCursor")),
+                (RulerSpan.Monitor, Loc.T("rulerSpan.Monitor")));
+            FillCombo(AxisBox,
+                (AxisLock.None, Loc.T("axis.None")),
+                (AxisLock.Vertical, Loc.T("axis.Vertical")),
+                (AxisLock.Horizontal, Loc.T("axis.Horizontal")));
+            FillCombo(MonitorsBox,
+                (MonitorPolicy.All, Loc.T("monitors.All")),
+                (MonitorPolicy.CursorMonitor, Loc.T("monitors.CursorMonitor")));
+            FillCombo(KeyBox, DismantleKeyHandler.SupportedKeys.Select(k => (k.Value, k.Display)).ToArray());
+
+            var system = Loc.Languages.FirstOrDefault(l => l.Code == Loc.Resolve("auto")).NativeName ?? "English";
+            FillCombo(LanguageBox, new[] { ("auto", Loc.T("general.language.auto", system)) }
+                .Concat(Loc.Languages.Select(l => (l.Code, l.NativeName))).ToArray());
+
+            var installed = OcrService.InstalledLanguages();
+            var autoTag = OcrService.ResolveLanguageTag(null, Loc.Instance.Language);
+            var autoName = installed.FirstOrDefault(l => l.Tag == autoTag).Name ?? autoTag ?? "—";
+            FillCombo(OcrBox, new[] { ("auto", Loc.T("general.ocr.auto", autoName)) }
+                .Concat(installed.Select(l => (l.Tag, l.Name))).ToArray());
+            OcrBox.IsEnabled = installed.Count > 0;
+            OcrCard.Description = installed.Count == 0
+                ? Loc.T("general.ocr.none")
+                : Loc.T("general.ocr.installed", string.Join(", ", installed.Select(l => l.Name)));
+        }
+        finally
+        {
+            _loading = prev;
+        }
+    }
+
+    private void BuildQuickStart()
+    {
+        QuickStartPanel.Children.Clear();
+        var key = KeyName;
+        (string Title, string? Desc, string[] Keys)[] rows =
+        [
+            (Loc.T("shortcut.toggle"), Loc.T("shortcut.toggle.desc"), [key]),
+            (Loc.T("shortcut.peek"), Loc.T("shortcut.peek.desc"), [key, "~" + Loc.T("key.hold")]),
+            (Loc.T("shortcut.profile"), null, [key, "1…9"]),
+            (Loc.T("shortcut.mode"), Loc.T("shortcut.mode.desc"), [key, "M"]),
+        ];
+        foreach (var (title, desc, keys) in rows)
+            QuickStartPanel.Children.Add(ShortcutCard(title, desc, keys));
+    }
+
+    private void BuildShortcuts()
+    {
+        ShortcutsPanel.Children.Clear();
+        var key = KeyName;
+        var groups = new (string Title, (string Title, string? Desc, string[] Keys)[] Rows)[]
+        {
+            (Loc.T("shortcuts.group.basics"),
+            [
+                (Loc.T("shortcut.toggle"), Loc.T("shortcut.toggle.desc"), [key]),
+                (Loc.T("shortcut.peek"), Loc.T("shortcut.peek.desc"), [key, "~" + Loc.T("key.hold")]),
+                (Loc.T("shortcut.profile"), Loc.T("shortcut.profile.desc"), [key, "1…9"]),
+                (Loc.T("shortcut.tray"), Loc.T("shortcut.tray.desc"), ["@click"]),
+            ]),
+            (Loc.T("shortcuts.group.active"),
+            [
+                (Loc.T("shortcut.mode"), Loc.T("shortcut.mode.desc"), [key, "M"]),
+                (Loc.T("shortcut.next"), Loc.T("shortcut.next.desc"), [key, "↓", "/", "↑"]),
+                (Loc.T("shortcut.axis"), Loc.T("shortcut.axis.desc"), [key, "B"]),
+                (Loc.T("shortcut.pin"), Loc.T("shortcut.pin.desc"), [key, "P"]),
+            ]),
+            (Loc.T("shortcuts.group.mouse"),
+            [
+                (Loc.T("shortcut.wheel"), Loc.T("shortcut.wheel.desc"), [key, "@wheel"]),
+                (Loc.T("shortcut.shiftWheel"), Loc.T("shortcut.shiftWheel.desc"), [key, "Shift", "@wheel"]),
+                (Loc.T("shortcut.drag"), Loc.T("shortcut.drag.desc"), [key, "@drag"]),
+            ]),
+        };
+
+        foreach (var (title, rows) in groups)
+        {
+            ShortcutsPanel.Children.Add(new TextBlock { Style = WpfHost.Style("SectionTitleText"), Text = title });
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var card = ShortcutCard(rows[i].Title, rows[i].Desc, rows[i].Keys);
+                ShortcutsPanel.Children.Add(card);
+            }
+        }
+        ShortcutsNote.Text = Loc.T("shortcuts.note", key);
+    }
+
+    private static SettingsCard ShortcutCard(string title, string? description, string[] keys) => new()
+    {
+        Header = title,
+        Description = description,
+        Action = KeyVisual.Combo(keys),
+        Margin = new Thickness(0, 0, 0, 4),
+        MinHeight = 56,
+        CompactWidth = 560,
+    };
+
     // ---------------- Wczytywanie ----------------
 
     private void LoadAll()
@@ -110,11 +318,13 @@ public partial class SettingsWindow : Window
         _loading = true;
         try
         {
-            var cfg = _store.Config;
-            _selected = cfg.Profiles.FirstOrDefault(p => ReferenceEquals(p, _controller.Profile)) ?? cfg.GetActiveProfile();
+            var cfg = Store.Config;
+            _selected = cfg.Profiles.FirstOrDefault(p => ReferenceEquals(p, Controller.Profile)) ?? cfg.GetActiveProfile();
+            FillCombos();
             RefreshList();
             LoadProfile();
             LoadGeneral();
+            BuildQuickStart();
             BuildShortcuts();
         }
         finally
@@ -122,34 +332,63 @@ public partial class SettingsWindow : Window
             _loading = false;
         }
         UpdateButtons();
+        RefreshState();
     }
 
     private void RefreshList()
     {
-        var cfg = _store.Config;
+        var cfg = Store.Config;
         bool prev = _loading;
         _loading = true;
         try
         {
             ProfileList.Items.Clear();
+            HomeProfileBox.Items.Clear();
+            var key = KeyName;
             for (int i = 0; i < cfg.Profiles.Count; i++)
             {
                 var p = cfg.Profiles[i];
-                var panel = new StackPanel { Margin = new Thickness(2, 3, 2, 3) };
-                panel.Children.Add(new TextBlock { Text = $"{i + 1}.  {p.Name}", FontSize = 14 });
-                panel.Children.Add(new TextBlock { Text = p.DisplayDescription, FontSize = 12, Opacity = 0.65, Margin = new Thickness(22, 0, 0, 0) });
-                ProfileList.Items.Add(new ListBoxItem { Content = panel, Tag = p });
+                ProfileList.Items.Add(new ListBoxItem { Content = ProfileRow(p, i, key), Tag = p });
+                HomeProfileBox.Items.Add(new ComboBoxItem { Content = p.Name, Tag = p });
             }
-            if (_selected is not null)
-                ProfileList.SelectedIndex = cfg.Profiles.IndexOf(_selected);
+            if (_selected is not null) ProfileList.SelectedIndex = cfg.Profiles.IndexOf(_selected);
+            SelectComboTag(HomeProfileBox, Controller.Profile);
         }
         finally
         {
             _loading = prev;
         }
+        ProfilesSubtitle.Text = Loc.T("profiles.subtitle", KeyName);
+        HomeProfileCard.Description = Loc.T("home.profile.desc", KeyName);
+    }
 
-        var key = DismantleKeyHandler.KeyDisplayName(cfg.DismantleKey);
-        ProfileHint.Text = $"Numer na liście = skrót: {key} + numer. Zaznaczony profil jest aktywny.";
+    private static FrameworkElement ProfileRow(Profile p, int index, string key)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var icon = new ModeIcon { Mode = p.Mode, Width = 20, Height = 20, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        icon.SetResourceReference(ModeIcon.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock { Text = p.Name, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+        var desc = new TextBlock { Text = p.DisplayDescription, Style = WpfHost.Style("SecondaryText"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        texts.Children.Add(desc);
+        Grid.SetColumn(texts, 1);
+        grid.Children.Add(icon);
+        grid.Children.Add(texts);
+
+        if (index < 9)
+        {
+            var number = KeyVisual.Key((index + 1).ToString());
+            number.Margin = new Thickness(8, 0, 0, 0);
+            number.VerticalAlignment = VerticalAlignment.Center;
+            number.ToolTip = $"{key} + {index + 1}";
+            Grid.SetColumn(number, 2);
+            grid.Children.Add(number);
+        }
+        return grid;
     }
 
     private void LoadProfile()
@@ -161,7 +400,10 @@ public partial class SettingsWindow : Window
         try
         {
             if (!NameBox.IsKeyboardFocused) NameBox.Text = p.Name;
-            SelectCombo(ModeBox, p.Mode);
+            foreach (var (mode, tile) in _modeTiles) tile.IsChecked = mode == p.Mode;
+            UnitLine.IsChecked = p.TextUnit == TextUnit.Line;
+            UnitSentence.IsChecked = p.TextUnit == TextUnit.Sentence;
+            UnitParagraph.IsChecked = p.TextUnit == TextUnit.Paragraph;
             WidthRow.SetSilently(p.Width);
             HeightRow.SetSilently(p.Height);
             OffsetXRow.SetSilently(p.OffsetX);
@@ -176,11 +418,12 @@ public partial class SettingsWindow : Window
             BorderColorRow.SetSilently(p.BorderColor);
             SmoothingRow.SetSilently(Math.Round(p.Smoothing * 1000));
             DeadZoneRow.SetSilently(p.DeadZone);
-            SelectCombo(AxisBox, p.AxisLock);
-            SelectCombo(MonitorsBox, p.Monitors);
-            SelectCombo(RulerSpanBox, p.RulerSpan);
-            SelectCombo(TextUnitBox, p.TextUnit);
             TextPaddingRow.SetSilently(p.TextPadding);
+            SelectComboTag(AxisBox, p.AxisLock);
+            SelectComboTag(MonitorsBox, p.Monitors);
+            SelectComboTag(RulerSpanBox, p.RulerSpan);
+            if (p.BorderWidth > 0 || p.Glow > 0) OutlineExpander.IsExpanded = true;
+            Preview.Profile = p;
         }
         finally
         {
@@ -191,7 +434,7 @@ public partial class SettingsWindow : Window
 
     private void LoadGeneral()
     {
-        var cfg = _store.Config;
+        var cfg = Store.Config;
         int vk = DismantleKeyHandler.ParseKey(cfg.DismantleKey);
         foreach (ComboBoxItem item in KeyBox.Items)
         {
@@ -201,6 +444,8 @@ public partial class SettingsWindow : Window
                 break;
             }
         }
+        SelectComboTag(LanguageBox, Loc.Languages.Any(l => l.Code == cfg.Language) ? cfg.Language : "auto");
+        SelectComboTag(OcrBox, OcrBox.Items.Cast<ComboBoxItem>().Any(i => Equals(i.Tag, cfg.OcrLanguage)) ? cfg.OcrLanguage : "auto");
         HoldRow.SetSilently(cfg.HoldDelayMs);
         FadeRow.SetSilently(cfg.FadeMs);
         StartEnabledCheck.IsChecked = cfg.StartEnabled;
@@ -212,33 +457,33 @@ public partial class SettingsWindow : Window
     private void UpdateModeUi()
     {
         var mode = _selected?.Mode ?? FocusMode.Spotlight;
-        bool spotlight = mode == FocusMode.Spotlight;
-        bool text = mode == FocusMode.Text;
         bool pointer = mode is FocusMode.Text or FocusMode.Element;
         bool follows = mode is FocusMode.Spotlight or FocusMode.Ruler;
-        WidthRow.IsEnabled = spotlight || pointer;
-        HeightRow.IsEnabled = follows || pointer;
-        OffsetXRow.IsEnabled = spotlight;
-        OffsetYRow.IsEnabled = follows;
-        DeadZoneRow.IsEnabled = follows || pointer;
-        AxisBox.IsEnabled = follows;
-        RulerSpanBox.IsEnabled = mode == FocusMode.Ruler;
-        TextSection.IsEnabled = pointer;
-        TextSection.Opacity = pointer ? 1 : 0.55;
-        TextUnitBox.IsEnabled = text;
-        ModeHint.Text = mode switch
-        {
-            FocusMode.Spotlight => "Jasny prostokąt podąża za myszką. Rozmiar zmienisz też bez okna: prawy Ctrl + przeciągnij myszą.",
-            FocusMode.Ruler => "Poziomy pas na szerokość okna — idealny do czytania linijka po linijce. Wysokość: prawy Ctrl + kółko.",
-            FocusMode.Text => "Dismantle rozpoznaje tekst na ekranie i rozjaśnia linię, zdanie albo akapit pod kursorem — w każdym programie, także w PDF-ach i na slajdach. Gdy pod kursorem nie ma tekstu, pokazuje zwykły prostokąt (rozmiar niżej).",
-            FocusMode.Element => "Jasny zostaje element pod kursorem: akapit, obrazek, tabela, punkt listy, przycisk. Prawy Ctrl + kółko w górę — większy element (np. komórka → wiersz → tabela), w dół — mniejszy. Prawy Ctrl + ↓ / ↑ — sąsiedni element. Działa w przeglądarkach, Wordzie i większości programów.",
-            _ => "Jasne zostaje tylko okno, w którym pracujesz. Siła przyciemnienia: prawy Ctrl + kółko.",
-        };
+
+        ModeDescription.Text = Loc.T($"mode.{mode}.long", KeyName);
+
+        PointerSection.Visibility = Show(pointer);
+        PointerTitle.Text = Loc.T(mode == FocusMode.Text ? "profiles.pointer.text" : "profiles.pointer.element");
+        UnitCard.Visibility = Show(mode == FocusMode.Text);
+
+        SizeSection.Visibility = Show(mode != FocusMode.ActiveWindow);
+        SizeNote.Visibility = Show(pointer);
+        WidthRow.Visibility = Show(mode != FocusMode.Ruler);
+        HeightDivider.Visibility = WidthRow.Visibility;
+        OffsetXRow.Visibility = OffsetXDivider.Visibility = Show(mode == FocusMode.Spotlight);
+        OffsetYRow.Visibility = OffsetYDivider.Visibility = Show(follows);
+        RulerSpanCard.Visibility = Show(mode == FocusMode.Ruler);
+
+        DeadZoneRow.Visibility = Show(mode != FocusMode.ActiveWindow);
+        AxisPanel.Visibility = AxisDivider.Visibility = Show(follows);
+        if (mode == FocusMode.ActiveWindow) AxisDivider.Visibility = Visibility.Collapsed;
     }
+
+    private static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 
     private void UpdateButtons()
     {
-        var cfg = _store.Config;
+        var cfg = Store.Config;
         int idx = _selected is null ? -1 : cfg.Profiles.IndexOf(_selected);
         DeleteButton.IsEnabled = cfg.Profiles.Count > 1 && idx >= 0;
         UpButton.IsEnabled = idx > 0;
@@ -246,87 +491,120 @@ public partial class SettingsWindow : Window
         DuplicateButton.IsEnabled = idx >= 0;
     }
 
-    private void BuildShortcuts()
+    private void OnLanguageChanged()
     {
-        var key = DismantleKeyHandler.KeyDisplayName(_store.Config.DismantleKey);
-        (string Combo, string Description)[] rows =
-        [
-            (key, "krótko — włącz / wyłącz przyciemnianie"),
-            ($"{key} (przytrzymaj)", "zerknij na cały ekran; gdy wyłączone — przyciemnij na chwilę"),
-            ($"{key} + 1…9", "wybierz profil (i włącz)"),
-            ($"{key} + M", "następny tryb: prostokąt → linijka → tekst → element → aktywne okno"),
-            ($"{key} + ↓ / ↑", "tekst: następna / poprzednia linia, zdanie albo akapit; element: sąsiedni element (bez ruszania myszą)"),
-            ($"{key} + B", "blokada osi — prostokąt rusza się tylko w pionie"),
-            ($"{key} + P", "przypnij jasny fragment w miejscu / odepnij"),
-            ($"{key} + przeciągnij myszą", "rozciągnij fragment: w prawo — szerzej, w lewo — węziej, w dół — wyżej, w górę — niżej"),
-            ($"{key} + kółko", "wysokość; tekst: w górę — większy kawałek (linia → zdanie → akapit); element: w górę — większy element (komórka → tabela); „aktywne okno” — siła przyciemnienia"),
-            ($"{key} + Shift + kółko", "szerokość (w linijce, trybie tekstu i elementu — siła przyciemnienia)"),
-            ("Lewy klik na ikonie", "włącz / wyłącz"),
-        ];
-
-        ShortcutsGrid.Children.Clear();
-        ShortcutsGrid.RowDefinitions.Clear();
-        for (int i = 0; i < rows.Length; i++)
+        // Teksty z {l:T …} zmieniają się same; tu odbuduj to, co jest składane w kodzie.
+        bool prev = _loading;
+        _loading = true;
+        try
         {
-            ShortcutsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var combo = new Border
+            FillCombos();
+            LoadGeneral();
+            RefreshList();
+            BuildQuickStart();
+            BuildShortcuts();
+            SelectComboTag(AxisBox, _selected?.AxisLock ?? AxisLock.None);
+            SelectComboTag(MonitorsBox, _selected?.Monitors ?? MonitorPolicy.All);
+            SelectComboTag(RulerSpanBox, _selected?.RulerSpan ?? RulerSpan.ActiveWindow);
+        }
+        finally
+        {
+            _loading = prev;
+        }
+        UpdateModeUi();
+        RefreshState();
+        var version = typeof(SettingsWindow).Assembly.GetName().Version ?? new Version(1, 0, 0);
+        VersionText.Text = Loc.T("about.version", $"{version.Major}.{version.Minor}.{version.Build}");
+    }
+
+    // ---------------- Układ zależny od szerokości okna ----------------
+
+    private void UpdateResponsive()
+    {
+        bool compactNav = ActualWidth > 0 && ActualWidth < CompactNavWidth;
+        if (compactNav != _compactNav)
+        {
+            _compactNav = compactNav;
+            NavColumn.Width = new GridLength(compactNav ? 64 : 256);
+            BrandText.Visibility = Show(!compactNav);
+            UndoText.Visibility = Show(!compactNav);
+            StatusText.Visibility = Show(!compactNav);
+            UndoButton.HorizontalContentAlignment = compactNav ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            foreach (var label in _navLabels) label.Visibility = Show(!compactNav);
+            foreach (ListBoxItem item in NavList.Items)
             {
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 4, 0, 4),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 128, 128, 128)),
-                Child = new TextBlock { Text = rows[i].Combo, FontWeight = FontWeights.SemiBold, FontSize = 14 },
-            };
-            var desc = new TextBlock { Text = rows[i].Description, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, FontSize = 14 };
-            Grid.SetRow(combo, i);
-            Grid.SetRow(desc, i);
-            Grid.SetColumn(desc, 2);
-            ShortcutsGrid.Children.Add(combo);
-            ShortcutsGrid.Children.Add(desc);
+                ToolTipService.SetIsEnabled(item, compactNav);
+                item.Padding = compactNav ? new Thickness(12, 0, 8, 0) : new Thickness(14, 0, 10, 0);
+            }
         }
 
-        ShortcutsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var note = new TextBlock
+        double pageWidth = ProfilesPage.ActualWidth > 0 ? ProfilesPage.ActualWidth : ActualWidth - NavColumn.Width.Value;
+        bool stacked = pageWidth < StackedProfilesWidth;
+        if (stacked == _stacked) return;
+        _stacked = stacked;
+        if (stacked)
         {
-            Text = "M, B, P, kółko i przeciąganie działają tylko wtedy, gdy przyciemnienie jest włączone — inaczej Ctrl+B/M/P i Ctrl+klik działają w programach normalnie. Inne skróty z Ctrl (np. Ctrl+C) zawsze działają normalnie.",
-            Opacity = 0.7,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 16, 0, 0),
-            MaxWidth = 720,
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        Grid.SetRow(note, rows.Length);
-        Grid.SetColumnSpan(note, 3);
-        ShortcutsGrid.Children.Add(note);
+            ListRow.Height = GridLength.Auto;
+            EditorRow.Height = new GridLength(1, GridUnitType.Star);
+            Grid.SetColumnSpan(ListPanel, 3);
+            ListPanel.MaxHeight = 236;
+            ListPanel.Margin = new Thickness(0, 0, 16, 12);
+            Grid.SetRow(EditorScroller, 2);
+            Grid.SetColumn(EditorScroller, 0);
+            Grid.SetColumnSpan(EditorScroller, 3);
+            ListColumn.Width = new GridLength(0);
+            GapColumn.Width = new GridLength(0);
+        }
+        else
+        {
+            ListRow.Height = new GridLength(1, GridUnitType.Star);
+            EditorRow.Height = new GridLength(0);
+            Grid.SetColumnSpan(ListPanel, 1);
+            ListPanel.MaxHeight = double.PositiveInfinity;
+            ListPanel.Margin = new Thickness(0, 0, 0, 24);
+            Grid.SetRow(EditorScroller, 1);
+            Grid.SetColumn(EditorScroller, 2);
+            Grid.SetColumnSpan(EditorScroller, 1);
+            ListColumn.Width = new GridLength(264);
+            GapColumn.Width = new GridLength(20);
+        }
     }
 
     // ---------------- Zdarzenia ----------------
 
     private void WireEvents()
     {
+        NavList.SelectionChanged += (_, _) =>
+        {
+            if (_loading || NavList.SelectedItem is not ListBoxItem { Tag: string page }) return;
+            ShowPage(page);
+        };
+
+        // Start
+        HeroToggle.Click += (_, _) => SetDimming(HeroToggle.IsChecked == true);
+        ScreenToggle.Click += (_, _) => SetDimming(ScreenToggle.IsChecked == true);
+        HomeProfileBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || HomeProfileBox.SelectedItem is not ComboBoxItem { Tag: Profile p }) return;
+            SelectAndActivate(p);
+        };
+        HomeEditButton.Click += (_, _) => ShowPage("profiles");
+        AllShortcutsButton.Click += (_, _) => ShowPage("shortcuts");
+        HomeTourButton.Click += (_, _) => _host.OpenTour();
+        AboutTourButton.Click += (_, _) => _host.OpenTour();
+
+        // Profile
         ProfileList.SelectionChanged += (_, _) =>
         {
             if (_loading || ProfileList.SelectedItem is not ListBoxItem { Tag: Profile p }) return;
-            _selected = p;
-            _controller.SelectProfile(p, enable: PreviewCheck.IsChecked == true);
-            _store.RequestSave();
-            LoadProfile();
-            UpdateButtons();
-            _onGeneralChanged();
+            SelectAndActivate(p, refreshList: false);
         };
-
         NameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) RenameSelected(); };
         NameBox.LostKeyboardFocus += (_, _) => RenameSelected();
 
-        ModeBox.SelectionChanged += (_, _) =>
-        {
-            if (_loading || ModeBox.SelectedItem is not ComboBoxItem { Tag: FocusMode m }) return;
-            EditProfile(p => p.Mode = m);
-            UpdateModeUi();
-            RefreshList();
-            _onGeneralChanged();
-        };
+        UnitLine.Checked += (_, _) => SetUnit(TextUnit.Line);
+        UnitSentence.Checked += (_, _) => SetUnit(TextUnit.Sentence);
+        UnitParagraph.Checked += (_, _) => SetUnit(TextUnit.Paragraph);
 
         WidthRow.ValueCommitted += (_, v) => EditProfile(p => p.Width = v);
         HeightRow.ValueCommitted += (_, v) => EditProfile(p => p.Height = v);
@@ -351,12 +629,6 @@ public partial class SettingsWindow : Window
         SmoothingRow.ValueCommitted += (_, v) => EditProfile(p => p.Smoothing = v / 1000.0);
         DeadZoneRow.ValueCommitted += (_, v) => EditProfile(p => p.DeadZone = v);
         TextPaddingRow.ValueCommitted += (_, v) => EditProfile(p => p.TextPadding = v);
-        TextUnitBox.SelectionChanged += (_, _) =>
-        {
-            if (_loading || TextUnitBox.SelectedItem is not ComboBoxItem { Tag: TextUnit u }) return;
-            EditProfile(p => p.TextUnit = u);
-            RefreshList();
-        };
         AxisBox.SelectionChanged += (_, _) =>
         {
             if (AxisBox.SelectedItem is ComboBoxItem { Tag: AxisLock a }) EditProfile(p => p.AxisLock = a);
@@ -370,26 +642,43 @@ public partial class SettingsWindow : Window
             if (RulerSpanBox.SelectedItem is ComboBoxItem { Tag: RulerSpan r }) EditProfile(p => p.RulerSpan = r);
         };
 
-        AddButton.Click += (_, _) => AddProfile(new Profile { Name = UniqueName("Nowy profil") });
+        AddButton.Click += (_, _) => AddProfile(new Profile { Name = UniqueName(Loc.T("profiles.newName")) });
         DuplicateButton.Click += (_, _) =>
         {
             if (_selected is null) return;
             var copy = _selected.Clone();
-            copy.Name = UniqueName(_selected.Name + " (kopia)");
-            AddProfile(copy, _store.Config.Profiles.IndexOf(_selected) + 1);
+            copy.Name = UniqueName(Loc.T("profiles.copyName", _selected.Name));
+            AddProfile(copy, Store.Config.Profiles.IndexOf(_selected) + 1);
         };
         DeleteButton.Click += (_, _) => DeleteSelected();
         UpButton.Click += (_, _) => MoveSelected(-1);
         DownButton.Click += (_, _) => MoveSelected(+1);
 
+        // Skróty
         KeyBox.SelectionChanged += (_, _) =>
         {
             if (_loading || KeyBox.SelectedItem is not ComboBoxItem { Tag: string key }) return;
             EditGeneral(cfg => cfg.DismantleKey = key);
             BuildShortcuts();
+            BuildQuickStart();
             RefreshList();
+            UpdateModeUi();
+            RefreshState();
         };
         HoldRow.ValueCommitted += (_, v) => EditGeneral(cfg => cfg.HoldDelayMs = (int)v);
+
+        // Ogólne
+        LanguageBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || LanguageBox.SelectedItem is not ComboBoxItem { Tag: string code }) return;
+            EditGeneral(cfg => cfg.Language = code);
+        };
+        OcrBox.SelectionChanged += (_, _) =>
+        {
+            if (_loading || OcrBox.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+            EditGeneral(cfg => cfg.OcrLanguage = tag);
+        };
+        OcrAddButton.Click += (_, _) => OpenUri("ms-settings:regionlanguage");
         FadeRow.ValueCommitted += (_, v) => EditGeneral(cfg => cfg.FadeMs = (int)v);
         StartEnabledCheck.Click += (_, _) => EditGeneral(cfg => cfg.StartEnabled = StartEnabledCheck.IsChecked == true);
         OsdCheck.Click += (_, _) => EditGeneral(cfg => cfg.ShowOsd = OsdCheck.IsChecked == true);
@@ -398,34 +687,45 @@ public partial class SettingsWindow : Window
             try
             {
                 Autostart.Set(AutostartCheck.IsChecked == true);
-                Status(AutostartCheck.IsChecked == true ? "Dismantle będzie uruchamiany razem z Windowsem" : "Autostart wyłączony");
+                Status(Loc.T(AutostartCheck.IsChecked == true ? "general.autostart.on" : "general.autostart.off"));
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Nie udało się zmienić autostartu", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, ex.Message, Loc.T("general.autostart.error"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 AutostartCheck.IsChecked = !AutostartCheck.IsChecked;
             }
         };
-
-        PreviewCheck.Click += (_, _) => ApplyPreview();
-
-        RevertButton.Click += (_, _) =>
+        OpenFolderButton.Click += (_, _) => OpenUri(Store.Directory);
+        EditConfigButton.Click += (_, _) => OpenConfigFile();
+        ResetButton.Click += (_, _) => ResetToDefaults();
+        OpenLogButton.Click += (_, _) =>
         {
-            var cfg = _store.RestoreSnapshot(_snapshot);
-            _selected = null;
-            _onConfigReplaced(cfg);
-            LoadAll();
-            ApplyPreview();
-            Status("Przywrócono ustawienia z chwili otwarcia okna");
+            if (File.Exists(AppPaths.LogFile)) OpenUri(AppPaths.LogFile);
+            else OpenUri(Store.Directory);
         };
-        OpenFileButton.Click += (_, _) => OpenConfigFile();
-        CloseButton.Click += (_, _) => Close();
+
+        UndoButton.Click += (_, _) =>
+        {
+            var cfg = Store.RestoreSnapshot(_snapshot);
+            _selected = null;
+            _host.ConfigReplaced(cfg);
+            LoadAll();
+            Status(Loc.T("settings.undone"));
+        };
     }
 
-    private void ApplyPreview()
+    private void SetDimming(bool on)
     {
-        _controller.SetEnabled(PreviewCheck.IsChecked == true || _wasEnabled);
-        _onGeneralChanged();
+        Controller.SetEnabled(on);
+        _host.GeneralChanged();
+        RefreshState();
+    }
+
+    private void SetUnit(TextUnit unit)
+    {
+        if (_loading) return;
+        EditProfile(p => p.TextUnit = unit);
+        RefreshList();
     }
 
     // ---------------- Edycja ----------------
@@ -434,18 +734,19 @@ public partial class SettingsWindow : Window
     {
         if (_loading || _selected is null) return;
         var p = _selected;
-        _controller.Edit(_ => change(p));
-        _store.RequestSave();
-        Status("Zapisano automatycznie");
+        Controller.Edit(_ => change(p));
+        Store.RequestSave();
+        Preview.Refresh();
+        Status(Loc.T("settings.saved"));
     }
 
     private void EditGeneral(Action<AppConfig> change)
     {
         if (_loading) return;
-        _controller.Edit(change);
-        _store.RequestSave();
-        _onGeneralChanged();
-        Status("Zapisano automatycznie");
+        Controller.Edit(change);
+        Store.RequestSave();
+        _host.GeneralChanged();
+        Status(Loc.T("settings.saved"));
     }
 
     private void RenameSelected()
@@ -459,49 +760,51 @@ public partial class SettingsWindow : Window
             return;
         }
         name = UniqueName(name, except: p);
-        _controller.Edit(cfg =>
+        Controller.Edit(cfg =>
         {
             bool active = cfg.ActiveProfile == p.Name;
             p.Name = name;
             if (active) cfg.ActiveProfile = name;
         });
-        _store.RequestSave();
+        Store.RequestSave();
         NameBox.Text = name;
         RefreshList();
-        _onGeneralChanged();
-        Status("Zapisano automatycznie");
+        _host.GeneralChanged();
+        Status(Loc.T("settings.saved"));
     }
 
     private void AddProfile(Profile profile, int index = -1)
     {
-        _controller.Edit(cfg =>
+        Controller.Edit(cfg =>
         {
             if (index < 0 || index > cfg.Profiles.Count) cfg.Profiles.Add(profile);
             else cfg.Profiles.Insert(index, profile);
         });
         SelectAndActivate(profile);
+        ShowPage("profiles");
         NameBox.Focus();
         NameBox.SelectAll();
     }
 
     private void DeleteSelected()
     {
-        var cfg = _store.Config;
+        var cfg = Store.Config;
         if (_selected is null || cfg.Profiles.Count <= 1) return;
-        var answer = MessageBox.Show(this, $"Usunąć profil „{_selected.Name}”?", "Dismantle", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var answer = MessageBox.Show(this, Loc.T("profiles.delete.confirm", _selected.Name), "Dismantle", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer != MessageBoxResult.Yes) return;
 
         var p = _selected;
         int idx = cfg.Profiles.IndexOf(p);
-        _controller.Edit(c => c.Profiles.Remove(p));
+        Controller.Edit(c => c.Profiles.Remove(p));
         SelectAndActivate(cfg.Profiles[Math.Clamp(idx - 1, 0, cfg.Profiles.Count - 1)]);
+        Status(Loc.T("profiles.deleted", p.Name));
     }
 
     private void MoveSelected(int delta)
     {
         if (_selected is null) return;
         var p = _selected;
-        _controller.Edit(cfg =>
+        Controller.Edit(cfg =>
         {
             int i = cfg.Profiles.IndexOf(p);
             int j = i + delta;
@@ -509,28 +812,50 @@ public partial class SettingsWindow : Window
             cfg.Profiles.RemoveAt(i);
             cfg.Profiles.Insert(j, p);
         });
-        _store.RequestSave();
+        Store.RequestSave();
         RefreshList();
         UpdateButtons();
-        _onGeneralChanged();
+        _host.GeneralChanged();
     }
 
-    private void SelectAndActivate(Profile p)
+    private void SelectAndActivate(Profile p, bool refreshList = true)
     {
         _selected = p;
-        _controller.SelectProfile(p, enable: PreviewCheck.IsChecked == true);
-        _store.RequestSave();
-        _loading = true;
-        try { RefreshList(); }
-        finally { _loading = false; }
+        Controller.SelectProfile(p, enable: false);
+        Store.RequestSave();
+        if (refreshList) RefreshList();
+        else
+        {
+            bool prev = _loading;
+            _loading = true;
+            SelectComboTag(HomeProfileBox, p);
+            _loading = prev;
+        }
         LoadProfile();
         UpdateButtons();
-        _onGeneralChanged();
+        _host.GeneralChanged();
+        RefreshState();
+    }
+
+    private void ResetToDefaults()
+    {
+        var answer = MessageBox.Show(this, Loc.T("general.reset.confirm"), "Dismantle", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+        var old = Store.Config;
+        var cfg = AppConfig.CreateDefault();
+        cfg.Language = old.Language;
+        cfg.OcrLanguage = old.OcrLanguage;
+        cfg.TourCompleted = old.TourCompleted;
+        cfg = Store.Replace(cfg);
+        _selected = null;
+        _host.ConfigReplaced(cfg);
+        LoadAll();
+        Status(Loc.T("general.reset.done"));
     }
 
     private string UniqueName(string baseName, Profile? except = null)
     {
-        var names = new HashSet<string>(_store.Config.Profiles.Where(p => !ReferenceEquals(p, except)).Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(Store.Config.Profiles.Where(p => !ReferenceEquals(p, except)).Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
         if (!names.Contains(baseName)) return baseName;
         for (int n = 2; ; n++)
         {
@@ -541,32 +866,47 @@ public partial class SettingsWindow : Window
 
     private void OpenConfigFile()
     {
-        _store.Save();
+        Store.Save();
         try
         {
-            Process.Start(new ProcessStartInfo(_store.FilePath) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(Store.FilePath) { UseShellExecute = true });
         }
         catch
         {
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_store.FilePath}\"") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{Store.FilePath}\"") { UseShellExecute = true });
         }
     }
 
-    private void Status(string text) => StatusText.Text = $"{text} · {DateTime.Now:HH:mm:ss}";
+    private static void OpenUri(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Could not open {target}: {ex.Message}");
+        }
+    }
+
+    private void Status(string text) => StatusText.Text = $"{text} · {DateTime.Now:HH:mm}";
 
     // ---------------- Pomocnicze ----------------
 
     private static void FillCombo<T>(ComboBox box, params (T Value, string Display)[] items) where T : notnull
     {
+        var selected = (box.SelectedItem as ComboBoxItem)?.Tag;
+        box.Items.Clear();
         foreach (var (value, display) in items)
             box.Items.Add(new ComboBoxItem { Content = display, Tag = value });
+        if (selected is not null) SelectComboTag(box, selected);
     }
 
-    private static void SelectCombo(ComboBox box, object value)
+    private static void SelectComboTag(ComboBox box, object value)
     {
         foreach (ComboBoxItem item in box.Items)
         {
-            if (Equals(item.Tag, value))
+            if (Equals(item.Tag, value) || ReferenceEquals(item.Tag, value))
             {
                 box.SelectedItem = item;
                 return;

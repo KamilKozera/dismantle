@@ -108,6 +108,18 @@ internal static class TextLayout
         "zał", "wyd", "red", "oprac", "przyp", "tłum", "ds", "pt", "ul",
         // angielskie
         "e.g", "i.e", "vs", "mr", "mrs", "ms", "st", "jr", "sr", "fig", "no", "vol", "cf", "approx", "ca", "dept", "eq",
+        "pp", "u.s", "u.k", "ed", "eds",
+        // niemieckie
+        "z.b", "bzw", "evtl", "ggf", "inkl", "vgl", "bspw", "d.h", "u.a", "o.g", "s.o", "s.u", "z.t", "abb", "hr", "sog",
+        "geb", "jh", "bsp", "zzgl",
+        // francuskie
+        "mme", "mlle", "env", "av", "bd", "chap", "c.-à-d", "p.ex",
+        // hiszpańskie
+        "sra", "srta", "dra", "ud", "uds", "p.ej", "pág", "aprox", "núm",
+        // włoskie
+        "sig", "sig.ra", "dott", "ing", "avv", "pag", "vd",
+        // rosyjskie
+        "т.е", "т.к", "см", "напр", "им", "ул", "стр", "рис", "табл", "гл", "проф", "акад", "тыс", "млн", "млрд", "ср",
     };
 
     private static readonly char[] Closers = ['"', '\'', '”', '’', '»', ')', ']', '“', '*'];
@@ -124,6 +136,22 @@ internal static class TextLayout
         var parent = Enumerable.Range(0, lines.Count).ToArray();
         int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
         void Union(int a, int b) => parent[Find(a)] = Find(b);
+
+        // Lewy brzeg całego wiersza (OCR potrafi podzielić wiersz na kawałki) — do wykrywania wcięć akapitów.
+        var rowLeft = new double[lines.Count];
+        for (int i = 0; i < lines.Count; i++)
+        {
+            rowLeft[i] = lines[i].Rect.Left;
+            for (int j = 0; j < lines.Count; j++)
+            {
+                if (i == j) continue;
+                var a = lines[i].Rect;
+                var b = lines[j].Rect;
+                double hMin = Math.Min(a.Height, b.Height);
+                double vOverlap = Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top);
+                if (vOverlap > 0.5 * hMin && b.Left < rowLeft[i]) rowLeft[i] = b.Left;
+            }
+        }
 
         for (int i = 0; i < lines.Count; i++)
         {
@@ -147,13 +175,23 @@ internal static class TextLayout
 
                 var (upper, lower) = a.Rect.Top <= b.Rect.Top ? (a, b) : (b, a);
                 double gap = lower.Rect.Top - upper.Rect.Bottom;
-                if (gap < -0.3 * hMin || gap > 0.85 * h) continue;
+                // Górna linia wyraźnie wyższa od dolnej = nagłówek nad tekstem: odstęp mierz wysokością
+                // dolnej linii, żeby nagłówek nie „przykleił się” do akapitu albo listy pod nim.
+                // (Linia bez ogonków liter jest niższa, nie wyższa — tej reguły nie uruchamia.)
+                bool headingAbove = upper.Height > 1.3 * lower.Height;
+                double maxGap = headingAbove ? 0.85 * lower.Height : 0.85 * h;
+                if (gap < -0.3 * hMin || gap > maxGap) continue;
 
                 double xOverlap = Math.Min(a.Rect.Right, b.Rect.Right) - Math.Max(a.Rect.Left, b.Rect.Left);
                 double narrower = Math.Min(a.Rect.Width, b.Rect.Width);
                 bool overlaps = xOverlap > 0.3 * narrower || xOverlap > 3 * h;
                 bool leftAligned = Math.Abs(a.Rect.Left - b.Rect.Left) < 1.5 * h && xOverlap > 0;
-                if (overlaps || leftAligned) Union(i, j);
+                if (!overlaps && !leftAligned) continue;
+
+                // Wcięcie pierwszego wiersza (książki, prace pisemne): nowy akapit bez pustej linii przed nim.
+                int ui = ReferenceEquals(upper, a) ? i : j, li = ReferenceEquals(lower, a) ? i : j;
+                if (StartsIndentedParagraph(lines, rowLeft, ui, li, h)) continue;
+                Union(i, j);
             }
         }
 
@@ -181,6 +219,34 @@ internal static class TextLayout
         }
 
         return new TextSnapshot { Region = region, Lines = lines, Paragraphs = paragraphs, Tiles = tiles };
+    }
+
+    /// <summary>
+    /// Czy dolny wiersz zaczyna nowy akapit wcięciem: jest przesunięty w prawo o 1–5 wysokości linii
+    /// względem górnego, a następny wiersz wraca do lewego brzegu (wcięty jest tylko pierwszy wiersz).
+    /// Punkty listy z wiszącym wcięciem (wszystkie wiersze wcięte) nie spełniają tego warunku.
+    /// </summary>
+    private static bool StartsIndentedParagraph(List<OcrLineInfo> lines, double[] rowLeft, int upper, int lower, double h)
+    {
+        double indent = rowLeft[lower] - rowLeft[upper];
+        if (indent < 0.9 * h || indent > 5 * h) return false;
+        var up = lines[upper];
+        if (up.Words.Count > 0 && rowLeft[upper] >= up.Rect.Left - 0.5 && IsListMarker(up.Words[0].Text)) return false;
+
+        var low = lines[lower];
+        for (int k = 0; k < lines.Count; k++)
+        {
+            if (k == upper || k == lower) continue;
+            var next = lines[k];
+            double gap = next.Rect.Top - low.Rect.Bottom;
+            if (gap < -0.3 * h || gap > 0.85 * h) continue;
+            if (Math.Abs(next.Height - low.Height) > 0.35 * h) continue;
+            double xo = Math.Min(next.Rect.Right, low.Rect.Right) - Math.Max(next.Rect.Left, low.Rect.Left);
+            if (xo <= 0) continue;
+            return Math.Abs(rowLeft[k] - rowLeft[upper]) < 0.5 * h;
+        }
+        // Brak kolejnego wiersza (akapit jednowierszowy albo koniec zrzutu): górny wiersz musi kończyć się wcześniej.
+        return up.Rect.Right < low.Rect.Right - 2 * h;
     }
 
     private static TextParagraph MakeParagraph(List<OcrLineInfo> lines)
@@ -442,7 +508,9 @@ internal static class TextLayout
             if (core.Length > 0)
             {
                 if (NeverEndAbbreviations.Contains(core)) return false;
-                if (core.Length == 1 && char.IsUpper(raw[0])) return false;   // inicjał: "J. Kowalski"
+                // Pojedyncza litera z kropką to inicjał ("J. Kowalski") albo kawałek skrótu
+                // pisanego ze spacjami ("z. B.", "d. h.", "т. е.") — nie koniec zdania.
+                if (core.Length == 1 && char.IsLetter(raw[0])) return false;
                 if (firstInRow && IsEnumerator(core)) return false;           // "1." na początku wiersza — numer punktu
             }
             if (nextCore.Length > 0 && char.IsDigit(nextCore[0])) return false; // "s. 15", "rozdz. 4" — dalej liczba
