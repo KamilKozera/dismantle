@@ -111,7 +111,7 @@ internal static partial class Commands
         foreach (var p in e.GetProperty("paragraphs").EnumerateArray())
         {
             sb.AppendLine($"  [{p.Str("index")}] {p.Str("rows")} rows, line height {p.Str("lineHeight")}, rect {p.Str("rect")}");
-            foreach (var s in p.GetProperty("sentences").EnumerateArray()) sb.AppendLine($"      · {s.GetString()}");
+            foreach (var s in p.GetProperty("sentences").EnumerateArray()) sb.AppendLine($"      · {s.Str("text")}");
         }
         sb.AppendLine($"  at point {e.Str("point")}:");
         foreach (var sel in e.GetProperty("selections").EnumerateObject())

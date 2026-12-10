@@ -188,6 +188,7 @@ Patterns (`src/Dismantle/Diagnostics/Diag.cs`):
 | `build/` | `package.ps1` (zip + installer), `installer.iss`, `userpath.iss` + `test-userpath.iss` (PATH option) |
 | `src/Dismantle/UI/IconFactory.cs`, `docs/brand/logo.svg` | the logo; after changing it run `dismantle --dev dev icon src/Dismantle/Assets/Dismantle.ico` |
 | `tests/test-page/` | HTML test page for OCR (render it to PNG and run `dismantle ocr file`) |
+| `docs/demo/` | the README animation: `article.html` rendered by Edge, sentence rectangles from `dismantle ocr file --json`, frames by `make_demo_gif.py` (Python, numpy, Pillow) |
 
 ## Testing recipes
 

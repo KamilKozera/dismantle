@@ -372,6 +372,9 @@ internal static class TextLayout
         };
     }
 
+    /// <summary>Zaznaczenie zdania zawierającego słowo nr <paramref name="word"/> - te same prostokąty, które rozjaśnia program.</summary>
+    public static TextSelection SentenceAt(TextParagraph p, int word, double pad) => MakeSentence(p, word, pad);
+
     private static TextSelection MakeSentence(TextParagraph p, int word, double pad)
     {
         var (start, end) = SentenceAround(p, word);

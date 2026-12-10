@@ -35,6 +35,8 @@ and version numbers follow [Semantic Versioning](https://semver.org/).
 - Log in text and JSON Lines with levels per category; crash reports with app state and recent log entries.
 - Developer mode with fail-fast, `dismantle doctor` (environment check) and `dismantle selftest`.
 - `config validate` reports every problem in config.json with JSON path, line, column and a fix.
+- `ocr file --json` lists every sentence with the rectangles the text mode lights up (the README animation in
+  `docs/demo/` is made from them).
 
 ### License
 - Free for personal and noncommercial use under the PolyForm Noncommercial License 1.0.0; commercial use needs a

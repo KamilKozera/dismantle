@@ -117,11 +117,13 @@ internal static class OcrDiagnostics
 
         var paragraphs = snap.Paragraphs.Select((p, i) =>
         {
-            var sentences = new List<string>();
+            // Każde zdanie z prostokątami, które rozjaśnia program (ten sam margines 4 px co w trybie tekstu).
+            var sentences = new List<object>();
             for (int start = 0; start < p.Words.Count;)
             {
                 var (s, e) = TextLayout.SentenceAround(p, start);
-                sentences.Add(string.Join(' ', p.Words.Skip(s).Take(e - s + 1).Select(wd => wd.Text)));
+                var sel = TextLayout.SentenceAt(p, s, 4);
+                sentences.Add(new { text = sel.Text, rects = sel.Rects.Select(Rect).ToArray() });
                 start = e + 1;
             }
             return new

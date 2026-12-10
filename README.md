@@ -2,7 +2,7 @@
 <h1 align="center">Dismantle</h1>
 
 <p align="center">
-  <img src="docs/images/demo-sentence.png" width="760" alt="A web page dimmed by Dismantle, with only the sentence under the mouse left bright">
+  <img src="docs/images/demo.gif" width="760" alt="Dismantle in action: the page is dimmed and only the sentence under the mouse stays bright, one sentence after another">
 </p>
 
 <p align="center">
@@ -237,6 +237,7 @@ src/Dismantle/
   UI/                           tray menu, on-screen hints, settings window, quick tour, shared styles
 build/                          packaging script, Inno Setup installer
 docs/brand/logo.svg             the logo (the app draws it in UI/IconFactory.cs)
+docs/demo/                      the animation at the top of this page (make_demo_gif.py)
 tests/test-page/                a page with tricky cases for the text mode
 ```
 </details>

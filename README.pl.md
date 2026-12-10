@@ -2,7 +2,7 @@
 <h1 align="center">Dismantle</h1>
 
 <p align="center">
-  <img src="docs/images/demo-sentence.png" width="760" alt="Strona internetowa przyciemniona przez Dismantle - jasne zostaje tylko zdanie pod myszką">
+  <img src="docs/images/demo.gif" width="760" alt="Dismantle w działaniu: strona jest przyciemniona, a jasne zostaje tylko zdanie pod myszką, zdanie po zdaniu">
 </p>
 
 <p align="center">
