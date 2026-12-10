@@ -7,8 +7,6 @@ using Dismantle.Input;
 using Dismantle.Localization;
 using Dismantle.Rendering;
 using Dismantle.Text;
-using Dismantle.UI.Settings;
-using Dismantle.UI.Tour;
 using Dismantle.Util;
 
 namespace Dismantle;

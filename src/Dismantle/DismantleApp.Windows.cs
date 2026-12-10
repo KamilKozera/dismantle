@@ -1,11 +1,7 @@
-﻿using System.IO;
-using System.Windows.Forms;
-using Dismantle.Core;
+﻿using System.Windows.Forms;
 using Dismantle.Diagnostics;
-using Dismantle.Element;
 using Dismantle.Input;
 using Dismantle.Localization;
-using Dismantle.Text;
 using Dismantle.UI;
 using Dismantle.UI.Settings;
 using Dismantle.UI.Tour;

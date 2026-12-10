@@ -1,11 +1,7 @@
-﻿using System.IO;
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
 using Dismantle.Config;
-using Dismantle.Diagnostics;
-using Dismantle.Input;
 using Dismantle.Localization;
 using Dismantle.UI.Controls;
 

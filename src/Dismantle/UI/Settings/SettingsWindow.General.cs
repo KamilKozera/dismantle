@@ -2,8 +2,6 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
-using System.Windows.Media.Imaging;
 using Dismantle.Config;
 using Dismantle.Diagnostics;
 using Dismantle.Input;

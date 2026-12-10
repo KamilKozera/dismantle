@@ -1,16 +1,8 @@
-﻿using System.IO;
-using System.Windows.Forms;
+﻿using System.Windows.Forms;
 using Dismantle.Config;
-using Dismantle.Diagnostics;
-using Dismantle.Element;
 using Dismantle.Input;
-using Dismantle.Ipc;
 using Dismantle.Localization;
-using Dismantle.Text;
 using Dismantle.UI;
-using Dismantle.UI.Tour;
-using Dismantle.Util;
-using Microsoft.Win32;
 
 namespace Dismantle;
 

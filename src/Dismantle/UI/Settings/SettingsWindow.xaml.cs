@@ -8,7 +8,6 @@ using Dismantle.Core;
 using Dismantle.Diagnostics;
 using Dismantle.Input;
 using Dismantle.Localization;
-using Dismantle.UI.Controls;
 using Dismantle.Util;
 
 namespace Dismantle.UI.Settings;
