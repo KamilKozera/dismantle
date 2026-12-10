@@ -16,9 +16,11 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <RootNamespace>Dismantle</RootNamespace>
     <AssemblyName>Dismantle</AssemblyName>
-    <Version>0.1.0</Version>
+    <!-- Przy wydaniu z GitHuba wersję nadpisuje tag (np. v1.2.0 → 1.2.0). -->
+    <Version>1.0.0</Version>
     <Product>Dismantle</Product>
     <Description>Przyciemnia ekran poza wybranym fragmentem, żeby łatwiej się skupić.</Description>
+    <ApplicationIcon>Assets\Dismantle.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

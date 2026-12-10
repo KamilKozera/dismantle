@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Gotowe pliki do uruchomienia
 dist/
+
+# Paczki do rozes³ania (build/package.ps1)
+artifacts/

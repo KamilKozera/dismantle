@@ -30,6 +30,7 @@ internal sealed class DismantleApp : ApplicationContext
     private readonly System.Windows.Forms.Timer _rebuildTimer = new() { Interval = 600 };
     private readonly System.Windows.Forms.Timer _resizeOsdTimer = new() { Interval = 60 };
     private readonly RegisteredWaitHandle? _showSettingsWait;
+    private readonly RegisteredWaitHandle? _quitWait;
 
     private List<OverlayWindow> _windows = new();
     private OverlayRenderer? _renderer;
@@ -37,7 +38,7 @@ internal sealed class DismantleApp : ApplicationContext
     private int _renderFailures;
     private bool _resizing;
 
-    public DismantleApp(bool startEnabled, EventWaitHandle? showSettingsSignal)
+    public DismantleApp(bool startEnabled, EventWaitHandle? showSettingsSignal, EventWaitHandle? quitSignal)
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
 
@@ -108,6 +109,9 @@ internal sealed class DismantleApp : ApplicationContext
             Osd(text);
         };
         _keys.DragResize += OnDragResize;
+        _keys.KeyboardHookFailed += error => ShowBalloon("Dismantle",
+            $"Skróty klawiszowe chwilowo nie działają (błąd Windows {error}). Dismantle spróbuje ponownie; ikona w zasobniku działa normalnie.",
+            ToolTipIcon.Warning);
         _resizeOsdTimer.Tick += (_, _) => Osd(_controller.SizeText);
 
         _rebuildTimer.Tick += (_, _) =>
@@ -123,6 +127,12 @@ internal sealed class DismantleApp : ApplicationContext
             // Ponowne uruchomienie Dismantle.exe otwiera ustawienia w już działającej kopii.
             _showSettingsWait = ThreadPool.RegisterWaitForSingleObject(showSettingsSignal,
                 (_, _) => _ui.Post(_ => OpenSettings(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+        }
+        if (quitSignal is not null)
+        {
+            // "Dismantle.exe --quit" (używa go instalator): zamknij się porządnie, zapisując ustawienia.
+            _quitWait = ThreadPool.RegisterWaitForSingleObject(quitSignal,
+                (_, _) => _ui.Post(_ => ExitThread(), null), null, Timeout.Infinite, executeOnlyOnce: true);
         }
 
         RebuildOverlay();
@@ -422,6 +432,7 @@ internal sealed class DismantleApp : ApplicationContext
     {
         _settings?.Close();
         _showSettingsWait?.Unregister(null);
+        _quitWait?.Unregister(null);
         SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _keys.Dispose();

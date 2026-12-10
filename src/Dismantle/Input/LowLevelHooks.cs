@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Dismantle.Native;
 
@@ -18,8 +17,23 @@ internal sealed class KeyboardHook : IDisposable
     {
         _handler = handler;
         _proc = Callback;
+    }
+
+    public bool Installed => _hook != IntPtr.Zero;
+
+    /// <summary>Ostatni kod błędu Windows, gdy instalacja się nie udała.</summary>
+    public int LastError { get; private set; }
+
+    /// <summary>
+    /// Załóż hak. Może się chwilowo nie udać (np. gdy aktywny jest bezpieczny pulpit UAC albo ekran blokady) —
+    /// wtedy zwraca false, a wywołujący spróbuje ponownie później. Nigdy nie rzuca wyjątku.
+    /// </summary>
+    public bool TryInstall()
+    {
+        if (_hook != IntPtr.Zero) return true;
         _hook = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, _proc, Win32.GetModuleHandle(null), 0);
-        if (_hook == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Nie udało się zainstalować haka klawiatury.");
+        LastError = _hook == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+        return _hook != IntPtr.Zero;
     }
 
     private IntPtr Callback(int nCode, IntPtr wParam, IntPtr lParam)

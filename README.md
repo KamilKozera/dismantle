@@ -7,15 +7,60 @@ co właśnie czytasz. Działa na Windowsie 10/11, nad wszystkimi programami
 Nakładka jest rysowana przez kartę graficzną (Direct3D 11 + DirectComposition),
 nie blokuje myszy ani klawiatury i gdy jest wyłączona — nie zużywa procesora.
 
-## Uruchamianie
+## Instalacja
 
-Wymaga .NET 10 (SDK albo Desktop Runtime).
+Pobierz najnowszą wersję ze strony **Releases** tego repozytorium. Do wyboru:
+
+- **`Dismantle-<wersja>-setup.exe`** — instalator (polecany). Instaluje bez uprawnień
+  administratora do `%LOCALAPPDATA%\Programs\Dismantle`, dodaje skrót do menu Start,
+  opcjonalnie skrót na pulpicie i autostart. Odinstalowanie: *Ustawienia Windows → Aplikacje*.
+  Ustawienia (`%APPDATA%\Dismantle`) zostają po odinstalowaniu.
+- **`Dismantle-<wersja>-win-x64-portable.zip`** — wersja przenośna: rozpakuj gdziekolwiek
+  i uruchom `Dismantle.exe`.
+
+W obu przypadkach to jeden plik `Dismantle.exe` z wbudowanym .NET — nic nie trzeba doinstalowywać.
+
+Wymagania: Windows 10 (2004 lub nowszy) albo Windows 11, 64-bit. Tryb „tekst pod myszką”
+potrzebuje pakietu OCR języka (polski jest instalowany razem z polskim językiem Windows;
+inaczej: *Ustawienia → Czas i język → Język → Polski → Opcje → Rozpoznawanie tekstu*).
+
+> Program nie jest podpisany certyfikatem, więc przy pierwszym uruchomieniu Windows może
+> pokazać „System Windows ochronił ten komputer”. Kliknij *Więcej informacji → Uruchom mimo to*.
+
+## Budowanie ze źródeł
+
+Wymaga .NET 10 SDK.
 
 ```powershell
 dotnet publish src/Dismantle -c Release -o dist
 ```
 
 Potem uruchom `dist\Dismantle.exe`. Ikona pojawi się w zasobniku obok zegara.
+
+### Paczki do rozesłania
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build/package.ps1
+```
+
+W folderze `artifacts/` powstaje wersja przenośna (zip) i — jeśli jest zainstalowany
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) — instalator.
+Skrypt instalatora: `build/installer.iss`. Ikona programu: `build/make-icon.ps1`.
+
+### Wydanie na GitHubie
+
+Workflow `.github/workflows/release.yml` buduje obie paczki na serwerach GitHuba
+i publikuje je jako nowe wydanie, gdy wypchniesz tag z wersją:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Numer z taga trafia do programu i nazw plików. Workflow można też uruchomić ręcznie
+(*Actions → Release → Run workflow*) — wtedy tylko buduje paczki i zostawia je jako artefakt.
+
+## Uruchamianie
 
 **Ustawienia:** prawy klik na ikonie → *Ustawienia…* albo po prostu uruchom
 `Dismantle.exe` jeszcze raz (gdy już działa, otworzy się okno ustawień).
@@ -175,7 +220,7 @@ Dziennik błędów: `%APPDATA%\Dismantle\dismantle.log`.
 ```
 src/Dismantle/
   Program.cs              start, jedna instancja
-  DismantleApp.cs            łączy wszystko: zasobnik, akcje, przebudowa nakładki
+  DismantleApp.cs         łączy wszystko: zasobnik, akcje, przebudowa nakładki
   Config/                 profile i config.json (wczytywanie, zapis, podgląd zmian)
   Core/FocusController.cs logika: co ma być jasne, wygładzanie, blokada osi
   Core/Geometry.cs        prostokąty, monitory
@@ -186,4 +231,10 @@ src/Dismantle/
   UI/Settings/            okno ustawień (WPF, motyw Fluent z Windows 11)
   Text/                   tekst pod myszką: zrzut ekranu, OCR, linie → akapity → zdania, wątek w tle
   Element/                element pod myszką: UI Automation, łańcuch elementów, sąsiedzi
+  Assets/Dismantle.ico    ikona programu
+build/
+  package.ps1             paczki do rozesłania (exe z wbudowanym .NET, zip, instalator)
+  installer.iss           instalator Inno Setup
+  make-icon.ps1           generuje ikonę
+.github/workflows/release.yml   wydanie na GitHubie po tagu v*
 ```

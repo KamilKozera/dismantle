@@ -1,0 +1,51 @@
+# Buduje Dismantle i publikuje wydanie na GitHubie.
+#
+# Wydanie:   git tag v1.0.0   →   git push origin v1.0.0
+# Wynik:     strona Releases z plikami Dismantle-1.0.0-setup.exe i Dismantle-1.0.0-win-x64-portable.zip
+#
+# Ręczne uruchomienie (Actions → Release → Run workflow) tylko buduje paczki i zostawia je jako artefakt.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Pobierz kod
+        uses: actions/checkout@v4
+
+      - name: Zainstaluj .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Zainstaluj aktualny Inno Setup (instalator wymaga wersji 6.3+)
+        shell: pwsh
+        run: choco upgrade innosetup -y --no-progress
+
+      - name: Zbuduj paczki
+        shell: pwsh
+        run: ./build/package.ps1 -Version "${{ github.ref_name }}"
+
+      - name: Zachowaj paczki jako artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: dismantle-packages
+          path: artifacts/*
+
+      - name: Opublikuj wydanie
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem artifacts -File).FullName `
+            --title "Dismantle ${{ github.ref_name }}" --generate-notes

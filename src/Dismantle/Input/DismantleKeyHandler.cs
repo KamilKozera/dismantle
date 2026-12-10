@@ -37,7 +37,9 @@ internal sealed class DismantleKeyHandler : IDisposable
     private readonly MouseHook _mouse;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _releaseWatch;
+    private readonly System.Windows.Forms.Timer _hookRetry;
     private readonly HashSet<uint> _swallowedKeys = new();
+    private int _hookFailures;
 
     private int _vk;
     private bool _down;
@@ -55,6 +57,32 @@ internal sealed class DismantleKeyHandler : IDisposable
         _releaseWatch.Tick += (_, _) => CheckStuckKey();
         _mouse = new MouseHook(OnMouse);
         _keyboard = new KeyboardHook(OnKeyboard);
+
+        // Hak klawiatury może się chwilowo nie założyć (bezpieczny pulpit UAC, ekran blokady) — ponawiaj co 2 s.
+        _hookRetry = new System.Windows.Forms.Timer { Interval = 2000 };
+        _hookRetry.Tick += (_, _) => InstallKeyboardHook();
+        InstallKeyboardHook();
+    }
+
+    /// <summary>Hak klawiatury nie działa od dłuższego czasu (skróty są wtedy niedostępne).</summary>
+    public event Action<int>? KeyboardHookFailed;
+
+    public bool KeyboardHookInstalled => _keyboard.Installed;
+
+    private void InstallKeyboardHook()
+    {
+        if (_keyboard.TryInstall())
+        {
+            if (_hookFailures > 0) Util.Log.Write($"Keyboard hook installed after {_hookFailures} failed attempt(s).");
+            _hookFailures = 0;
+            _hookRetry.Stop();
+            return;
+        }
+
+        _hookFailures++;
+        Util.Log.Write($"Keyboard hook could not be installed (Windows error {_keyboard.LastError}), attempt {_hookFailures}.");
+        if (_hookFailures == 5) KeyboardHookFailed?.Invoke(_keyboard.LastError);
+        _hookRetry.Start();
     }
 
     /// <summary>Akcja z klawiatury (Toggle, NextMode, ...). Drugi parametr: numer profilu dla Profile.</summary>
@@ -313,6 +341,7 @@ internal sealed class DismantleKeyHandler : IDisposable
 
     public void Dispose()
     {
+        _hookRetry.Dispose();
         _keyboard.Dispose();
         _mouse.Dispose();
         _holdTimer.Dispose();
