@@ -1,6 +1,6 @@
 using System.Windows;
-using System.Windows.Data;
 using System.Windows.Controls;
+using System.Windows.Data;
 using Dismantle.Localization;
 
 namespace Dismantle.UI;

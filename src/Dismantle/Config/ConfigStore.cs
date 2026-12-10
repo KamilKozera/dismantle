@@ -216,6 +216,23 @@ public sealed class ConfigStore : IDisposable
     /// <summary>Dowolna konfiguracja w postaci JSON pliku config.json (selftest, CLI).</summary>
     public static string ToJson(AppConfig config) => JsonSerializer.Serialize(config, JsonOptions);
 
+    /// <summary>
+    /// config.json z dysku albo null (brak pliku albo błąd - zapisany w dzienniku jako spodziewany, z celem odczytu).
+    /// Dla narzędzi, którym wystarczą ustawienia "jeśli są" (diagnostyka, OCR z CLI).
+    /// </summary>
+    public static AppConfig? TryReadFile(string purpose)
+    {
+        try
+        {
+            return File.Exists(Util.AppPaths.Config) ? ParseText(File.ReadAllText(Util.AppPaths.Config)) : null;
+        }
+        catch (Exception ex)
+        {
+            Diag.Expected(ex, LogCat.Config, $"reading config.json for {purpose} (defaults used)");
+            return null;
+        }
+    }
+
     /// <summary>Odczyt tekstu config.json bez efektów ubocznych (do walidacji i CLI).</summary>
     public static AppConfig ParseText(string text) => Parse(text, out _, applyLanguage: false);
 

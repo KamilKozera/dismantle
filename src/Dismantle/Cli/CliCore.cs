@@ -1,11 +1,10 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Dismantle.Config;
 using Dismantle.Diagnostics;
-using Dismantle.Ipc;
 
 namespace Dismantle.Cli;
 

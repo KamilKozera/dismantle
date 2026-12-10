@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
 using System.Text.Json;
 
 namespace Dismantle.Localization;
@@ -70,6 +69,13 @@ public sealed class Loc : INotifyPropertyChanged
                 canThrow: false, code: Diagnostics.ErrorCodes.TranslationMissing);
             return Instance[key];
         }
+    }
+
+    /// <summary>Języki do listy wyboru: najpierw "auto" (język Windows, z jego nazwą), potem wszystkie obsługiwane.</summary>
+    public static IReadOnlyList<(string Code, string Display)> Choices()
+    {
+        var system = Languages.FirstOrDefault(l => l.Code == Resolve("auto")).NativeName ?? "English";
+        return [("auto", T("general.language.auto", system)), .. Languages.Select(l => (l.Code, l.NativeName))];
     }
 
     /// <summary>"auto" albo nieobsługiwany kod → język systemu (jeśli go obsługujemy) albo angielski.</summary>

@@ -137,7 +137,32 @@ internal static class UiSnapshot
     private static void Save(Window w, string path)
     {
         Pump();
-        Save((FrameworkElement)w.Content, path);
+        // Zawartość na chwilę poza oknem, we własnym stałym rozmiarze: wynik nie zależy od tego, jak menedżer okien
+        // (np. GlazeWM) zmienił rozmiar okna. W zbyt małym oknie zawartość byłaby przycięta z prawej.
+        var content = (FrameworkElement)w.Content;
+        var size = new Size(double.IsNaN(content.Width) ? w.ActualWidth : content.Width, double.IsNaN(content.Height) ? w.ActualHeight : content.Height);
+        w.Content = null;
+        // Kontener przejmuje od okna to, co zawartość dziedziczy (kolor i czcionka tekstu, język, renderowanie tekstu).
+        var host = new System.Windows.Controls.Border
+        {
+            Child = content,
+            FlowDirection = w.FlowDirection,
+            Language = w.Language,
+        };
+        host.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, w.Foreground);
+        host.SetValue(System.Windows.Documents.TextElement.FontFamilyProperty, w.FontFamily);
+        host.SetValue(System.Windows.Documents.TextElement.FontSizeProperty, w.FontSize);
+        host.SetValue(System.Windows.Documents.TextElement.FontWeightProperty, w.FontWeight);
+        host.SetValue(System.Windows.Documents.TextElement.FontStyleProperty, w.FontStyle);
+        host.SetValue(System.Windows.Documents.TextElement.FontStretchProperty, w.FontStretch);
+        TextOptions.SetTextFormattingMode(host, TextOptions.GetTextFormattingMode(w));
+        TextOptions.SetTextRenderingMode(host, TextOptions.GetTextRenderingMode(w));
+        host.Measure(size);
+        host.Arrange(new Rect(size));
+        Save(content, path);
+        host.Child = null;
+        w.Content = content;
+        Pump();
     }
 
     private static void Save(FrameworkElement element, string path)

@@ -1,0 +1,15 @@
+# Text files are stored with LF in the repository and checked out with the platform's line endings.
+* text=auto
+
+*.cs      text diff=csharp
+*.md      text diff=markdown
+*.ps1     text eol=crlf
+*.iss     text eol=crlf
+
+# Binary files: never touch their bytes.
+*.png     binary
+*.ico     binary
+*.jpg     binary
+*.exe     binary
+*.dll     binary
+*.zip     binary

@@ -158,7 +158,7 @@ internal static class Doctor
         if (installed.Count == 0)
             return new Check("ocr", "fail", "No OCR language is installed - text mode cannot work.",
                 "Windows Settings → Time & language → Language & region → add a language (with \"Optical character recognition\"). PowerShell (admin): Add-WindowsCapability -Online -Name \"Language.OCR~~~en-US~0.0.1.0\"");
-        var config = TryLoadConfig();
+        var config = ConfigStore.TryReadFile("doctor");
         var wanted = config?.OcrLanguage;
         var tags = string.Join(", ", installed.Select(l => l.Tag));
         if (!string.IsNullOrWhiteSpace(wanted) && !wanted.Equals("auto", StringComparison.OrdinalIgnoreCase)
@@ -292,19 +292,5 @@ internal static class Doctor
                 "Rebuild (the build creates Dismantle.com) or reinstall.");
         return new Check("console launcher", onPath ? "ok" : "info", $"{com}{(onPath ? " (on PATH: `dismantle` works anywhere)" : string.Empty)}",
             onPath ? null : $"Add {AppContext.BaseDirectory.TrimEnd('\\')} to PATH to type `dismantle` from any folder (the installer can do it).");
-    }
-
-    private static AppConfig? TryLoadConfig()
-    {
-        try
-        {
-            if (!File.Exists(Util.AppPaths.Config)) return null;
-            return ConfigStore.ParseText(File.ReadAllText(Util.AppPaths.Config));
-        }
-        catch (Exception ex)
-        {
-            Diag.Expected(ex, LogCat.Config, "doctor reading config.json");
-            return null;
-        }
     }
 }

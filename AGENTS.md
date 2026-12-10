@@ -173,14 +173,14 @@ Patterns (`src/Dismantle/Diagnostics/Diag.cs`):
 | Path | What |
 |---|---|
 | `src/Dismantle/Program.cs` | entry point: `--config-dir`, developer mode, crash handling, CLI vs tray app |
-| `src/Dismantle/DismantleApp.cs` | tray app: wires input, controller, overlay, OCR/UIA trackers, settings, pipe server; `State()` |
+| `src/Dismantle/DismantleApp.cs` | tray app start and shutdown; split into `DismantleApp.Actions.cs` (keys, trackers), `.Windows.cs` (settings, tour), `.Overlay.cs` (renderer, monitors), `.Tray.cs` (icon, menu) and `.Cli.cs` (API for the pipe, `State()`) |
 | `src/Dismantle/Core/FocusController.cs` | what is bright: modes, profiles, axis lock, pin, peek, smoothing |
 | `src/Dismantle/Rendering/` | Direct3D 11 + DirectComposition overlay (`Overlay.hlsl` draws the rounded, feathered holes) |
 | `src/Dismantle/Text/` | screen capture, Windows OCR, `TextLayout` (lines → paragraphs → sentences), `TextTracker` |
 | `src/Dismantle/Element/` | UI Automation element under the mouse |
 | `src/Dismantle/Input/` | low-level keyboard/mouse hooks, the Dismantle key (tap / hold / chords) |
 | `src/Dismantle/Config/` | `AppConfig`, `Profile`, `ConfigStore` (load/save/watch), `ConfigSchema` (fields, ranges, aliases), `ConfigValidator` |
-| `src/Dismantle/UI/` | WPF settings window and tour, tray menu, on-screen hints, `UiSnapshot` |
+| `src/Dismantle/UI/` | WPF settings window (`SettingsWindow.xaml.cs` + `.Profiles.cs` + `.General.cs`) and tour, tray menu, on-screen hints, shared pieces (`ModeButtons`, `Shortcuts`, `Brand` colors, `IconFactory` logo), `UiSnapshot` |
 | `src/Dismantle/Localization/` | `Loc` and `<lang>.json` (en, pl, de, fr, es, it, ru - same keys and placeholders) |
 | `src/Dismantle/Cli/` | CLI: parser and output (`CliCore`), dispatch (`CliApp`), commands (`Commands*.cs`), `Doctor`, `SelfTest` |
 | `src/Dismantle/Ipc/` | instance names (mutex, events, pipe) and the JSON-lines pipe protocol |
@@ -212,3 +212,9 @@ Patterns (`src/Dismantle/Diagnostics/Diag.cs`):
   not only in the message.
 - Exceptions are never swallowed silently: use `Diag.Expected` (normal), `Diag.Unexpected` (bug) or rethrow.
 - Keep idle resource use low: the app waits in the tray most of the time (lazy OCR engine, GPU device and WPF).
+- Style is defined in `.editorconfig`. Before a commit, check for unused code and usings:
+
+  ```powershell
+  dotnet build src/Dismantle --no-incremental -p:EnforceCodeStyleInBuild=true -p:GenerateDocumentationFile=true "-p:NoWarn=CS1591%3BCS1570%3BCS1572%3BCS1573%3BCS1574%3BCS1587%3BWPF0001"
+  dotnet format src/Dismantle style --diagnostics IMPORTS --verify-no-changes
+  ```

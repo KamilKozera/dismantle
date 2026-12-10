@@ -27,7 +27,6 @@ public static class Glyphs
     public const string Mouse = "";
     public const string Home = "";
     public const string Profiles = "";
-    public const string Globe = "";
     public const string Eye = "";
     public const string Hide = "";
     public const string Add = "";
@@ -35,12 +34,7 @@ public static class Glyphs
     public const string Delete = "";
     public const string Up = "";
     public const string Down = "";
-    public const string Undo = "";
     public const string Folder = "";
     public const string Document = "";
-    public const string Accept = "";
-    public const string Play = "";
     public const string Text = "";
-    public const string Shield = "";
-    public const string Lightbulb = "";
 }

@@ -1,8 +1,8 @@
 using Dismantle.Core;
+using Dismantle.Diagnostics;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Security.Cryptography;
-using Dismantle.Diagnostics;
 
 namespace Dismantle.Text;
 

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using Dismantle.Config;
 using Dismantle.Core;
+using Dismantle.Diagnostics;
 using Dismantle.Native;
 using Dismantle.Util;
-using Dismantle.Diagnostics;
 
 namespace Dismantle.Text;
 

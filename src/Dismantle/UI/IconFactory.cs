@@ -103,7 +103,7 @@ internal static class IconFactory
         float k = size / 256f;
         RectangleF R(float x, float y, float w, float h) => new(x * k, y * k, w * k, h * k);
 
-        using (var bg = RoundedRect(R(8, 8, 240, 240), 56 * k))
+        using (var bg = ModeIcons.RoundedRect(R(8, 8, 240, 240), 56 * k))
         {
             using Brush brush = enabled
                 ? new LinearGradientBrush(R(8, 8, 240, 240), BackgroundTop, BackgroundBottom, LinearGradientMode.Vertical)
@@ -129,7 +129,7 @@ internal static class IconFactory
                 gg.SmoothingMode = SmoothingMode.AntiAlias;
                 gg.PixelOffsetMode = PixelOffsetMode.HighQuality; // tak samo jak w dużym obrazie, inaczej poświata przesuwa się o pół piksela
                 gg.Clear(Color.Transparent);
-                using var shape = RoundedRect(new RectangleF(30 * ks, 94 * ks, 196 * ks, 68 * ks), 30 * ks);
+                using var shape = ModeIcons.RoundedRect(new RectangleF(30 * ks, 94 * ks, 196 * ks, 68 * ks), 30 * ks);
                 using var brush = new SolidBrush(Color.FromArgb(150, Glow));
                 gg.FillPath(brush, shape);
             }
@@ -138,7 +138,7 @@ internal static class IconFactory
             g.DrawImage(glow, new RectangleF(0, 0, size, size));
             g.InterpolationMode = interpolation;
         }
-        using (var path = RoundedRect(window, 26 * k))
+        using (var path = ModeIcons.RoundedRect(window, 26 * k))
         using (var brush = new SolidBrush(enabled ? Light : OffLight))
             g.FillPath(brush, path);
 
@@ -153,7 +153,7 @@ internal static class IconFactory
 
     private static void DrawSmall(Graphics g, int s, bool enabled)
     {
-        using (var bg = RoundedRect(new RectangleF(0, 0, s, s), s * 0.22f))
+        using (var bg = ModeIcons.RoundedRect(new RectangleF(0, 0, s, s), s * 0.22f))
         {
             using Brush brush = enabled
                 ? new LinearGradientBrush(new RectangleF(0, 0, s, s), BackgroundTop, BackgroundBottom, LinearGradientMode.Vertical)
@@ -179,7 +179,7 @@ internal static class IconFactory
         g.SmoothingMode = old;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
-        using (var path = RoundedRect(new RectangleF(x0, y0, x1 - x0, h), h / 2f))
+        using (var path = ModeIcons.RoundedRect(new RectangleF(x0, y0, x1 - x0, h), h / 2f))
         using (var brush = new SolidBrush(enabled ? Light : OffLight))
             g.FillPath(brush, path);
 
@@ -192,23 +192,5 @@ internal static class IconFactory
             g.FillRectangle(ink, x0 + inset, y0 + (h - t) / 2, x1 - x0 - inset * 2 - (int)Math.Round(s * 0.06), t);
             g.SmoothingMode = old;
         }
-    }
-
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        radius = Math.Min(radius, Math.Min(r.Width, r.Height) / 2);
-        float d = radius * 2;
-        var path = new GraphicsPath();
-        if (d <= 0)
-        {
-            path.AddRectangle(r);
-            return path;
-        }
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 }

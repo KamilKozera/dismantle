@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
-using Dismantle.Native;
 using Dismantle.Diagnostics;
+using Dismantle.Native;
 
 namespace Dismantle.Input;
 

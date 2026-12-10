@@ -74,11 +74,6 @@ public class SettingsCard : Border
     /// <summary>Poniżej tej szerokości kontrolka przechodzi pod opis.</summary>
     public double CompactWidth { get => (double)GetValue(CompactWidthProperty); set => SetValue(CompactWidthProperty, value); }
 
-    /// <summary>Element z tytułem - np. do zmiany tekstu z kodu.</summary>
-    public TextBlock HeaderBlock => _header;
-
-    public TextBlock DescriptionBlock => _description;
-
     private void UpdateDescription()
     {
         var text = Description;

@@ -355,12 +355,6 @@ public sealed class FocusController
         Changed?.Invoke();
     }
 
-    public void SetFrozen(bool frozen)
-    {
-        lock (_lock) _frozen = frozen;
-        Changed?.Invoke();
-    }
-
     public bool ToggleFrozen()
     {
         bool f;

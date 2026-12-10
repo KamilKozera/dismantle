@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.Json;
 using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Diagnostics;
@@ -207,5 +205,4 @@ internal static partial class Commands
 
     internal static string Lines(params string?[] lines) => string.Join(Environment.NewLine, lines.Where(l => l is not null));
 
-    internal static string Mark(bool value) => value ? "yes" : "no";
 }

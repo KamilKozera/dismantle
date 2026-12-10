@@ -12,7 +12,6 @@ namespace Dismantle.UI;
 /// </summary>
 internal sealed class ModernMenuRenderer : ToolStripRenderer
 {
-    public const string IconKey = "dismantle.icon";      // Tag: string = znak ikony (Segoe Fluent Icons)
     public const string HeaderKey = "dismantle.header";  // Tag dla nagłówka (nazwa programu + stan)
 
     private readonly Font _iconFont = new(Theme.IconFontName, 10.5f, FontStyle.Regular, GraphicsUnit.Point);

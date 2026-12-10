@@ -115,25 +115,11 @@ public sealed class Profile
         if (!ColorUtil.TryParse(BorderColor, out _)) BorderColor = "#5AB4FF";
     }
 
-    [JsonIgnore]
-    public string ModeDisplayName => ModeName(Mode);
-
     /// <summary>Nazwa trybu w bieżącym języku interfejsu.</summary>
     public static string ModeName(FocusMode mode) => Localization.Loc.T($"mode.{mode}");
 
     /// <summary>Nazwa jednostki tekstu (linia / zdanie / akapit) w bieżącym języku.</summary>
     public static string UnitName(TextUnit unit) => Localization.Loc.T($"unit.{unit}");
-
-    /// <summary>Ikona trybu (znak z czcionki Segoe Fluent Icons / Segoe MDL2 Assets).</summary>
-    public static string ModeGlyph(FocusMode mode) => mode switch
-    {
-        FocusMode.Spotlight => "",   // ramka / wycinek
-        FocusMode.Ruler => "",       // linijka (wiersz)
-        FocusMode.Text => "",        // tekst
-        FocusMode.Element => "",     // zaznacz wszystko / element
-        FocusMode.ActiveWindow => "", // okno
-        _ => "",
-    };
 
     [JsonIgnore]
     public string DisplayDescription => Mode == FocusMode.Text ? $"{ModeName(Mode)} · {UnitName(TextUnit)}" : ModeName(Mode);

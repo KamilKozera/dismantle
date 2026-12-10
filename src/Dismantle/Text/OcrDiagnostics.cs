@@ -73,15 +73,7 @@ internal static class OcrDiagnostics
     /// </summary>
     internal static (string? Preferred, string Ui) LanguageInputs(string? requested)
     {
-        AppConfig? cfg = null;
-        try
-        {
-            if (File.Exists(Util.AppPaths.Config)) cfg = ConfigStore.ParseText(File.ReadAllText(Util.AppPaths.Config));
-        }
-        catch (Exception ex)
-        {
-            Diag.Expected(ex, LogCat.Ocr, "reading config.json for the OCR language (defaults used)");
-        }
+        var cfg = ConfigStore.TryReadFile("the OCR language");
         return (requested ?? cfg?.OcrLanguage, Localization.Loc.Resolve(cfg?.Language));
     }
 

@@ -20,7 +20,6 @@ internal static class Win32
     // ---- Komunikaty ----
     public const int WM_NCHITTEST = 0x0084;
     public const int WM_MOUSEACTIVATE = 0x0021;
-    public const int WM_DISPLAYCHANGE = 0x007E;
     public const int WM_DPICHANGED = 0x02E0;
     public const int HTTRANSPARENT = -1;
     public const int MA_NOACTIVATE = 3;
@@ -51,10 +50,8 @@ internal static class Win32
     public const int WH_KEYBOARD_LL = 13;
     public const int WH_MOUSE_LL = 14;
     public const int HC_ACTION = 0;
-    public const uint LLKHF_INJECTED = 0x10;
 
     // ---- Monitory ----
-    public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const int MDT_EFFECTIVE_DPI = 0;
 
     // ---- DWM ----
@@ -134,9 +131,6 @@ internal static class Win32
     public static extern int GetClassName(IntPtr hwnd, StringBuilder className, int maxCount);
 
     [DllImport("user32.dll")]
-    public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-
-    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindowVisible(IntPtr hwnd);
 
@@ -181,9 +175,6 @@ internal static class Win32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX info);
 
-    [DllImport("user32.dll")]
-    public static extern IntPtr MonitorFromPoint(POINT point, uint flags);
-
     [DllImport("shcore.dll")]
     public static extern int GetDpiForMonitor(IntPtr hMonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -207,7 +198,6 @@ internal static class Win32
     public static extern IntPtr GetModuleHandle(string? moduleName);
 
     // ---- Wykluczenie z przechwytywania ekranu (Windows 10 2004+) ----
-    public const uint WDA_NONE = 0x0;
     public const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
 
     [DllImport("user32.dll")]

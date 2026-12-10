@@ -17,7 +17,8 @@ internal static class Brand
         bool dark = mode == ThemeMode.Dark || (mode != ThemeMode.Light && Theme.IsDark);
 #pragma warning restore WPF0001
 
-        Color accent = dark ? Rgb(0xEA, 0xD7, 0xA8) : Rgb(0x2E, 0x47, 0x56);
+        var (ar, ag, ab) = AccentRgb(dark);
+        Color accent = Rgb(ar, ag, ab);
         Color hover = dark ? Rgb(0xE1, 0xCB, 0x95) : Rgb(0x38, 0x55, 0x67);
         Color pressed = dark ? Rgb(0xD3, 0xBB, 0x82) : Rgb(0x26, 0x3D, 0x4A);
         Color onAccent = dark ? Rgb(0x1B, 0x23, 0x2B) : Rgb(0xFF, 0xF8, 0xEA);
@@ -68,6 +69,9 @@ internal static class Brand
         r["ToggleSwitchKnobFillOnPointerOver"] = Brush(onAccent);
         r["ToggleSwitchKnobFillOnPressed"] = Brush(onAccent);
     }
+
+    /// <summary>Akcent marki (RGB): ciepły krem w ciemnym motywie, łupkowy granat w jasnym. Używa go też WinForms (<see cref="Theme.Accent"/>).</summary>
+    public static (byte R, byte G, byte B) AccentRgb(bool dark) => dark ? ((byte)0xEA, (byte)0xD7, (byte)0xA8) : ((byte)0x2E, (byte)0x47, (byte)0x56);
 
     private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
 

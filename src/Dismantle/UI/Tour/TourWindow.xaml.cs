@@ -6,12 +6,11 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Dismantle.Config;
+using Dismantle.Diagnostics;
 using Dismantle.Input;
 using Dismantle.Localization;
-using Dismantle.UI.Controls;
 using Dismantle.UI.Settings;
 using Dismantle.Util;
-using Dismantle.Diagnostics;
 
 namespace Dismantle.UI.Tour;
 
@@ -220,18 +219,9 @@ public partial class TourWindow : Window
 
     private void BuildModeButtons()
     {
-        foreach (var mode in new[] { FocusMode.Spotlight, FocusMode.Ruler, FocusMode.Text, FocusMode.Element, FocusMode.ActiveWindow })
+        foreach (var mode in UI.ModeButtons.Order)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var icon = new ModeIcon { Mode = mode, Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0) };
-            icon.SetResourceReference(ModeIcon.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
-            row.Children.Add(icon);
-            var name = WpfHost.Text($"mode.{mode}");
-            name.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(name);
-            var button = new RadioButton { Style = WpfHost.Style("ModeTileStyle"), Content = row, Width = double.NaN, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(0) };
-            // Nazwa przycisku dla czytników ekranu (i automatyzacji) z napisu w środku.
-            System.Windows.Automation.AutomationProperties.SetLabeledBy(button, name);
+            var button = UI.ModeButtons.Create(mode);
             button.Checked += (_, _) => SelectMode(mode);
             _modeButtons[mode] = button;
             ModeButtons.Children.Add(button);
@@ -252,10 +242,8 @@ public partial class TourWindow : Window
         try
         {
             LanguageBox.Items.Clear();
-            var system = Loc.Languages.FirstOrDefault(l => l.Code == Loc.Resolve("auto")).NativeName ?? "English";
-            LanguageBox.Items.Add(new ComboBoxItem { Content = Loc.T("general.language.auto", system), Tag = "auto" });
-            foreach (var (code, native) in Loc.Languages)
-                LanguageBox.Items.Add(new ComboBoxItem { Content = native, Tag = code });
+            foreach (var (code, display) in Loc.Choices())
+                LanguageBox.Items.Add(new ComboBoxItem { Content = display, Tag = code });
             var current = _host.Store.Config.Language;
             foreach (ComboBoxItem item in LanguageBox.Items)
                 if ((string)item.Tag == current) LanguageBox.SelectedItem = item;
@@ -269,12 +257,7 @@ public partial class TourWindow : Window
 
     private void LoadToggles()
     {
-        try { AutostartCheck.IsChecked = Autostart.IsEnabled; }
-        catch (Exception ex)
-        {
-            Log.Warn(LogCat.App, "Could not read the autostart entry from the registry", ex: ex, code: ErrorCodes.AutostartFailed.Id);
-            AutostartCheck.IsChecked = false;
-        }
+        AutostartCheck.IsChecked = Autostart.TryIsEnabled();
         OsdCheck.IsChecked = _host.Store.Config.ShowOsd;
     }
 
@@ -297,25 +280,8 @@ public partial class TourWindow : Window
         ModeText.Text = Loc.T($"mode.{mode}.long", key);
 
         AdjustPanel.Children.Clear();
-        (string Title, string Desc, string[] Keys)[] rows =
-        [
-            (Loc.T("shortcut.wheel"), Loc.T("shortcut.wheel.desc"), [key, "@wheel"]),
-            (Loc.T("shortcut.shiftWheel"), Loc.T("shortcut.shiftWheel.desc"), [key, "Shift", "@wheel"]),
-            (Loc.T("shortcut.pin"), Loc.T("shortcut.pin.desc"), [key, "P"]),
-            (Loc.T("shortcut.next"), Loc.T("shortcut.next.desc"), [key, "↓", "/", "↑"]),
-        ];
-        foreach (var (title, desc, keys) in rows)
-        {
-            AdjustPanel.Children.Add(new SettingsCard
-            {
-                Header = title,
-                Description = desc,
-                Action = KeyVisual.Combo(keys),
-                Margin = new Thickness(0, 0, 0, 4),
-                MinHeight = 56,
-                CompactWidth = 560,
-            });
-        }
+        foreach (var row in new[] { Shortcuts.Wheel(key), Shortcuts.ShiftWheel(key), Shortcuts.Pin(key), Shortcuts.Next(key) })
+            AdjustPanel.Children.Add(Shortcuts.Card(row));
         UpdateTasks();
     }
 

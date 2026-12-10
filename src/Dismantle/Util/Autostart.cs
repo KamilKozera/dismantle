@@ -1,6 +1,5 @@
-using Microsoft.Win32;
-using Dismantle.Diagnostics;
 using System.IO;
+using Microsoft.Win32;
 
 namespace Dismantle.Util;
 
@@ -40,6 +39,17 @@ internal static class Autostart
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
             return key?.GetValue(ValueName) is string s && s.Equals(Command, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Jak <see cref="IsEnabled"/>, ale błąd odczytu rejestru zapisuje do dziennika i zwraca false (dla okien).</summary>
+    public static bool TryIsEnabled()
+    {
+        try { return IsEnabled; }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Warn(Diagnostics.LogCat.App, "Could not read the autostart entry from the registry", ex: ex, code: Diagnostics.ErrorCodes.AutostartFailed.Id);
+            return false;
         }
     }
 

@@ -1,16 +1,16 @@
-using System.IO;
 using System.Diagnostics;
+using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Dismantle.Core;
+using Dismantle.Diagnostics;
 using Dismantle.Native;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DirectComposition;
 using Vortice.DXGI;
-using Dismantle.Diagnostics;
 
 namespace Dismantle.Rendering;
 

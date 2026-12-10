@@ -1,7 +1,6 @@
 using System.Drawing;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
 using Dismantle.Diagnostics;
+using Microsoft.Win32;
 
 namespace Dismantle.UI;
 
@@ -30,12 +29,18 @@ internal static class Theme
 
     /// <summary>
     /// Kolor akcentu marki (spokojny, z logo): w ciemnym motywie ciepły krem jak jasne okno w logo,
-    /// w jasnym łupkowy granat. Te same wartości ma WPF (<see cref="Brand"/>).
+    /// w jasnym łupkowy granat (wartości z <see cref="Brand.AccentRgb"/>).
     /// </summary>
-    public static Color Accent => IsDark ? Color.FromArgb(255, 0xEA, 0xD7, 0xA8) : Color.FromArgb(255, 0x2E, 0x47, 0x56);
+    public static Color Accent
+    {
+        get
+        {
+            var (r, g, b) = Brand.AccentRgb(IsDark);
+            return Color.FromArgb(255, r, g, b);
+        }
+    }
 
     public static Color Background => IsDark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 249, 249, 249);
-    public static Color Surface => IsDark ? Color.FromArgb(255, 56, 56, 56) : Color.FromArgb(255, 255, 255, 255);
     public static Color Hover => IsDark ? Color.FromArgb(255, 61, 61, 61) : Color.FromArgb(255, 234, 234, 234);
     public static Color Border => IsDark ? Color.FromArgb(255, 70, 70, 70) : Color.FromArgb(255, 222, 222, 222);
     public static Color Separator => IsDark ? Color.FromArgb(255, 66, 66, 66) : Color.FromArgb(255, 229, 229, 229);
@@ -62,6 +67,5 @@ internal static class Theme
             return false;
         }
     }
-
 
 }
