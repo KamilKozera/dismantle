@@ -5,7 +5,7 @@ namespace Dismantle.UI;
 
 /// <summary>
 /// Kolory marki w oknach WPF: spokojny akcent zamiast intensywnego koloru systemu (przełączniki, suwaki,
-/// główne przyciski, linki, zaznaczenia). Ciemny motyw: ciepły krem jak jasne "okno skupienia" z logo;
+/// główne przyciski, linki, zaznaczenia). Ciemny motyw: ciepły krem jak wstęga światła w logo;
 /// jasny motyw: łupkowy granat. Po zmianie motywu Windows wywołaj <see cref="Apply"/> jeszcze raz.
 /// </summary>
 internal static class Brand

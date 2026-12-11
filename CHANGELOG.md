@@ -3,6 +3,12 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- New logo: one calm ribbon of warm light on a slate tile, simpler and easier to read in the tray. The app icon,
+  tray icon, settings window, installer, README and social preview use it.
+
 ## [1.0.0] - first public release
 
 ### Focus modes
