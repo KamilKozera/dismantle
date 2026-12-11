@@ -637,6 +637,36 @@ public sealed class ProfilePreview : FrameworkElement
         dc.DrawGeometry(Brushes.White, CursorPen, g);
     }
 
+    /// <summary>
+    /// Pomiar (`dismantle dev bench`): średni czas w ms samego przyciemnienia (piksel po pikselu, przy skali DPI
+    /// <paramref name="dpiScale"/>) i całej klatki OnRender (bez pracy karty graficznej). Kontrolka musi mieć już
+    /// rozmiar (Measure + Arrange).
+    /// </summary>
+    internal (double DimMs, double FrameMs) Benchmark(double dpiScale, int frames)
+    {
+        if (_profile is null || ActualWidth < 4 || ActualHeight < 4) return (0, 0);
+        EnsureLayout();
+        UpdateTargets(snap: true);
+        _current = [.. _target];
+        int pw = (int)Math.Round(ActualWidth * dpiScale), ph = (int)Math.Round(ActualHeight * dpiScale);
+        _pixels = new int[pw * ph];
+        RenderDim(pw, ph, Scale * dpiScale, _profile); // rozgrzewka (JIT)
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < frames; i++) RenderDim(pw, ph, Scale * dpiScale, _profile);
+        double dim = sw.Elapsed.TotalMilliseconds / frames;
+
+        var visual = new DrawingVisual();
+        _bitmap = null; // OnRender liczy rozmiar z DPI procesu, a _pixels jest już inne - niech przydzieli własną bitmapę
+        sw.Restart();
+        for (int i = 0; i < frames; i++)
+        {
+            _dirty = true;
+            using var dc = visual.RenderOpen();
+            OnRender(dc);
+        }
+        return (dim, sw.Elapsed.TotalMilliseconds / frames);
+    }
+
     /// <summary>Przyciemnienie liczone tak samo jak w Overlay.hlsl (odległość od zaokrąglonych prostokątów).</summary>
     private void RenderDim(int pw, int ph, double pxPerUnit, Profile p)
     {
@@ -651,7 +681,6 @@ public sealed class ProfilePreview : FrameworkElement
         double radiusUnits = _currentRadius;
 
         int constant = Premultiply(dim.R, dim.G, dim.B, opacity);
-        var span = _pixels.AsSpan();
 
         // Zasięg efektu od krawędzi okienka - dalej jest już tylko jednolite przyciemnienie.
         double reach = feather + bw + (borderOpacity > 0 && glow > 0 ? glow * 2.4 : 0) + 2;
@@ -668,55 +697,82 @@ public sealed class ProfilePreview : FrameworkElement
                 paragraphs = _paragraphs.Count,
             });
 
-        for (int y = 0; y < ph; y++)
+        var k = new DimParams(holes, radius, reach, feather, opacity, dim, border, bw, glow, borderOpacity, constant);
+        var pixels = _pixels;
+        if ((long)pw * ph < ParallelFromPixels)
         {
-            var row = span.Slice(y * pw, pw);
-            double py = y + 0.5;
-            double x0 = double.MaxValue, x1 = double.MinValue;
-            foreach (var hr in holes)
-            {
-                if (py < hr.Top - reach || py > hr.Bottom + reach) continue;
-                x0 = Math.Min(x0, hr.Left - reach);
-                x1 = Math.Max(x1, hr.Right + reach);
-            }
-            if (x0 > x1)
-            {
-                row.Fill(constant);
-                continue;
-            }
-            int a = Math.Clamp((int)Math.Floor(x0), 0, pw);
-            int b = Math.Clamp((int)Math.Ceiling(x1), 0, pw);
-            row[..a].Fill(constant);
-            row[b..].Fill(constant);
+            for (int y = 0; y < ph; y++) RenderRow(pixels, y, pw, k);
+            return;
+        }
+        // Duży podgląd (szerokie okno, skalowanie 150%, obwódka z poświatą): wiersze na wszystkich rdzeniach,
+        // żeby klatka mieściła się w ~16 ms i suwaki oraz ruch myszy nad podglądem nie przycinały okna.
+        int chunks = (ph + RowsPerChunk - 1) / RowsPerChunk;
+        Parallel.For(0, chunks, chunk =>
+        {
+            int end = Math.Min(ph, (chunk + 1) * RowsPerChunk);
+            for (int y = chunk * RowsPerChunk; y < end; y++) RenderRow(pixels, y, pw, k);
+        });
+    }
 
-            for (int x = a; x < b; x++)
+    private const int ParallelFromPixels = 60_000; // mniejsze obrazy szybciej policzyć w jednym wątku
+    private const int RowsPerChunk = 16;
+
+    /// <summary>Stałe jednej klatki przyciemnienia (w pikselach bitmapy).</summary>
+    private readonly record struct DimParams(
+        Rect[] Holes, double Radius, double Reach, double Feather, double Opacity,
+        (float R, float G, float B) Dim, (float R, float G, float B) Border,
+        double BorderWidth, double Glow, double BorderOpacity, int Constant);
+
+    /// <summary>Jeden wiersz przyciemnienia (wiersze są niezależne, więc można je liczyć równolegle).</summary>
+    private static void RenderRow(int[] pixels, int y, int pw, DimParams k)
+    {
+        var row = pixels.AsSpan(y * pw, pw);
+        double py = y + 0.5;
+        double x0 = double.MaxValue, x1 = double.MinValue;
+        foreach (var hr in k.Holes)
+        {
+            if (py < hr.Top - k.Reach || py > hr.Bottom + k.Reach) continue;
+            x0 = Math.Min(x0, hr.Left - k.Reach);
+            x1 = Math.Max(x1, hr.Right + k.Reach);
+        }
+        if (x0 > x1)
+        {
+            row.Fill(k.Constant);
+            return;
+        }
+        int a = Math.Clamp((int)Math.Floor(x0), 0, pw);
+        int b = Math.Clamp((int)Math.Ceiling(x1), 0, pw);
+        row[..a].Fill(k.Constant);
+        row[b..].Fill(k.Constant);
+
+        var (dim, border) = (k.Dim, k.Border);
+        for (int x = a; x < b; x++)
+        {
+            double px = x + 0.5;
+            double d = 1e9;
+            foreach (var hr in k.Holes)
+                d = Math.Min(d, RoundRectDistance(px, py, hr, k.Radius));
+
+            double t = Math.Clamp(d / k.Feather, 0, 1);
+            double dimAlpha = k.Opacity * t * t * (3 - 2 * t);
+            double r = dim.R * dimAlpha, g = dim.G * dimAlpha, bl = dim.B * dimAlpha, alpha = dimAlpha;
+
+            if (k.BorderOpacity > 0)
             {
-                double px = x + 0.5;
-                double d = 1e9;
-                foreach (var hr in holes)
-                    d = Math.Min(d, RoundRectDistance(px, py, hr, radius));
-
-                double t = Math.Clamp(d / feather, 0, 1);
-                double dimAlpha = opacity * t * t * (3 - 2 * t);
-                double r = dim.R * dimAlpha, g = dim.G * dimAlpha, bl = dim.B * dimAlpha, alpha = dimAlpha;
-
-                if (borderOpacity > 0)
+                double ring = k.BorderWidth > 0 ? Math.Clamp(Math.Min(d + 0.5, k.BorderWidth - d + 0.5), 0, 1) : 0;
+                double gl = 0;
+                if (k.Glow > 0 && d > 0)
                 {
-                    double ring = bw > 0 ? Math.Clamp(Math.Min(d + 0.5, bw - d + 0.5), 0, 1) : 0;
-                    double gl = 0;
-                    if (glow > 0 && d > 0)
-                    {
-                        double q = Math.Max(d - bw, 0) / glow;
-                        gl = 0.65 * Math.Exp(-q * q * 2.5);
-                    }
-                    double ba = borderOpacity * Math.Clamp(Math.Max(ring, gl), 0, 1);
-                    r = border.R * ba + r * (1 - ba);
-                    g = border.G * ba + g * (1 - ba);
-                    bl = border.B * ba + bl * (1 - ba);
-                    alpha = ba + alpha * (1 - ba);
+                    double q = Math.Max(d - k.BorderWidth, 0) / k.Glow;
+                    gl = 0.65 * Math.Exp(-q * q * 2.5);
                 }
-                row[x] = Pack(r, g, bl, alpha);
+                double ba = k.BorderOpacity * Math.Clamp(Math.Max(ring, gl), 0, 1);
+                r = border.R * ba + r * (1 - ba);
+                g = border.G * ba + g * (1 - ba);
+                bl = border.B * ba + bl * (1 - ba);
+                alpha = ba + alpha * (1 - ba);
             }
+            row[x] = Pack(r, g, bl, alpha);
         }
     }
 
@@ -734,10 +790,10 @@ public sealed class ProfilePreview : FrameworkElement
 
     private static int Pack(double r, double g, double b, double a)
     {
-        int A = (int)Math.Round(Math.Clamp(a, 0, 1) * 255);
-        int R = (int)Math.Round(Math.Clamp(r, 0, 1) * 255);
-        int G = (int)Math.Round(Math.Clamp(g, 0, 1) * 255);
-        int B = (int)Math.Round(Math.Clamp(b, 0, 1) * 255);
+        int A = (int)(Math.Clamp(a, 0, 1) * 255 + 0.5);
+        int R = (int)(Math.Clamp(r, 0, 1) * 255 + 0.5);
+        int G = (int)(Math.Clamp(g, 0, 1) * 255 + 0.5);
+        int B = (int)(Math.Clamp(b, 0, 1) * 255 + 0.5);
         return (A << 24) | (R << 16) | (G << 8) | B;
     }
 }
