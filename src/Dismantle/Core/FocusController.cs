@@ -64,6 +64,7 @@ public sealed class FocusController
     private bool _hasRect;
     private List<Hole> _current = new();
     private List<Hole> _target = new();
+    private List<Hole> _scratch = new(); // nowe cele liczone co klatkę (zamieniane z _target - bez nowej listy na klatkę)
     private double _anchorX, _anchorY;
     private bool _hasAnchor;
     private double _lockX, _lockY;
@@ -512,8 +513,9 @@ public sealed class FocusController
             // 1. Dokąd mają trafić jasne okienka
             if (_resizing)
             {
-                _target = [new Hole(ComputeResizeTarget(p, cursor), p.CornerRadius * _resizeScale)];
-                _current = [.. _target]; // bez opóźnienia - krawędź ma iść za kursorem
+                _target.Clear();
+                _target.Add(new Hole(ComputeResizeTarget(p, cursor), p.CornerRadius * _resizeScale));
+                CopyHoles(_target, _current); // bez opóźnienia - krawędź ma iść za kursorem
                 _hasRect = true;
                 scale = _resizeScale;
             }
@@ -521,7 +523,8 @@ public sealed class FocusController
             {
                 if (!_frozen || !_hasRect)
                 {
-                    var targets = new List<Hole>(3);
+                    var targets = _scratch;
+                    targets.Clear();
                     if (_mode is FocusMode.Text or FocusMode.Element)
                     {
                         if (_mode == FocusMode.Text && _textSource?.Invoke() is { } sel)
@@ -544,14 +547,18 @@ public sealed class FocusController
                         targets.Add(new Hole(target, radius));
                     }
 
-                    if (targets.Count > 0) _target = targets;
-                    else if (!_hasRect) _target = [new Hole(cursorMonitor.Bounds, 0)];
+                    if (targets.Count > 0) (_target, _scratch) = (targets, _target);
+                    else if (!_hasRect)
+                    {
+                        _target.Clear();
+                        _target.Add(new Hole(cursorMonitor.Bounds, 0));
+                    }
                 }
 
                 // 2. Płynne przejście (gdy liczba okienek ta sama), inaczej od razu
                 if (!_hasRect || _snapNext || _current.Count != _target.Count)
                 {
-                    _current = [.. _target];
+                    CopyHoles(_target, _current);
                     _hasRect = true;
                     _snapNext = false;
                 }
@@ -575,7 +582,7 @@ public sealed class FocusController
                 }
             }
 
-            frame.Holes.AddRange(_current.Take(MaxHoles));
+            for (int i = 0; i < _current.Count && i < MaxHoles; i++) frame.Holes.Add(_current[i]);
 
             // Okna, które zawsze mają być jasne (np. ustawienia)
             foreach (var hwnd in _brightWindows)
@@ -670,6 +677,12 @@ public sealed class FocusController
     }
 
     /// <summary>Strefa martwa + blokada osi.</summary>
+    private static void CopyHoles(List<Hole> from, List<Hole> to)
+    {
+        to.Clear();
+        to.AddRange(from);
+    }
+
     private void UpdateAnchor(Win32.POINT cursor, double deadZone)
     {
         if (!_hasAnchor)
