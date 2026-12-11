@@ -69,6 +69,7 @@ internal static partial class SelfTest
             ("config: default profile names follow the language", "src/Dismantle/Config/AppConfig.cs", DefaultProfileNames),
             ("text: sentences and abbreviations", "src/Dismantle/Text/TextLayout.cs", Sentences),
             ("text: paragraphs from line spacing", "src/Dismantle/Text/TextLayout.cs", Paragraphs),
+            ("text: tile fingerprints match from an array and from native memory", "src/Dismantle/Text/ScreenCapture.cs", Fingerprints),
             ("input: any key you don't type with can be the Dismantle key", "src/Dismantle/Input/DismantleKeyHandler.cs", DismantleKeys),
             ("errors: catalog is consistent", "src/Dismantle/Diagnostics/Errors.cs", ErrorCatalog),
             ("cli: every command and example parses", "src/Dismantle/Cli/Commands*.cs", CommandExamples),
@@ -251,6 +252,33 @@ internal static partial class SelfTest
             c.True(DismantleKeyHandler.IsAllowedKey(key), $"\"{key}\" is refused as the Dismantle key");
         c.Equal(0xA3, DismantleKeyHandler.ParseKey("A"), "a typing key in config.json falls back to Right Ctrl");
         c.Detail = $"{allowed} keys can be the Dismantle key";
+    }
+
+    private static unsafe void Fingerprints(Checker c)
+    {
+        // Odciski z tablicy .NET (obraz do OCR) i z pamięci natywnej (bufor zrzutu) muszą się zgadzać,
+        // inaczej każde sprawdzenie "czy treść się zmieniła" widziałoby zmianę i uruchamiało OCR bez końca.
+        const int w = 301, h = 97;
+        var pixels = new byte[w * h * 4];
+        new Random(7).NextBytes(pixels);
+        var fromArray = Text.CapturedImage.Fingerprints(pixels, w, h);
+        var native = System.Runtime.InteropServices.NativeMemory.Alloc((nuint)pixels.Length);
+        try
+        {
+            pixels.CopyTo(new Span<byte>(native, pixels.Length));
+            var fromNative = Text.CapturedImage.Fingerprints(new ReadOnlySpan<byte>(native, pixels.Length), w, h);
+            c.True(fromArray.AsSpan().SequenceEqual(fromNative), "fingerprints differ between a managed array and native memory");
+        }
+        finally
+        {
+            System.Runtime.InteropServices.NativeMemory.Free(native);
+        }
+        pixels[(48 * w + 150) * 4] ^= 0xFF; // jeden piksel na siatce próbkowania (co 3. kolumna, co 2. wiersz)
+        var changed = Text.CapturedImage.Fingerprints(pixels, w, h);
+        int differing = 0;
+        for (int i = 0; i < changed.Length; i++) if (changed[i] != fromArray[i]) differing++;
+        c.Equal(1, differing, "tiles changed by one sampled pixel");
+        c.Detail = $"{fromArray.Length} tiles, one changed pixel changes one tile";
     }
 
     private static void Validator(Checker c)

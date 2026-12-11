@@ -41,6 +41,7 @@ internal sealed class TextTracker : IDisposable
     private string? _ocrKey;
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
+    private readonly CaptureSurface _surface = new(); // jeden bufor zrzutu na wszystkie sprawdzenia i OCR
     // Liczniki do `dismantle text` / `dismantle state`
     private long _ocrPasses;
     private long _zoomPasses;
@@ -131,6 +132,7 @@ internal sealed class TextTracker : IDisposable
                     _snapshot = null;
                     _hasOverride = false;
                 }
+                _surface.Release(); // poza trybem tekstu bufor zrzutu (do 13 MB) nie jest potrzebny
                 // Po 2 min bez trybu tekstu oddaj pamięć silnika OCR (z modelem języka).
                 if (!_wake.WaitOne(_ocr is null ? Timeout.Infinite : 120_000))
                 {
@@ -205,11 +207,11 @@ internal sealed class TextTracker : IDisposable
         if (!needOcr && Stopwatch.GetElapsedTime(_lastContentCheck).TotalMilliseconds >= checkEvery)
         {
             var r = _snapshot!.Region;
-            var check = ScreenCapture.Capture((int)r.Left, (int)r.Top, (int)r.Width, (int)r.Height);
+            bool grabbed = _surface.Grab((int)r.Left, (int)r.Top, (int)r.Width, (int)r.Height);
             _lastContentCheck = Stopwatch.GetTimestamp();
-            if (check is not null && ContentChanged(check, _snapshot, _current))
+            if (grabbed && ContentChanged(_surface.Fingerprints(), r, _snapshot, _current))
             {
-                Recognize(check, x, y);
+                Recognize(_surface.Copy(), x, y);
                 unitChanged = true;
                 _unchangedChecks = 0;
             }
@@ -297,9 +299,8 @@ internal sealed class TextTracker : IDisposable
     /// nowa strona) albo coś obok podświetlonego tekstu. Drobne animacje gdzie indziej (kręciołek,
     /// zegar, migający kursor) nie uruchamiają OCR - oszczędza to procesor.
     /// </summary>
-    private static bool ContentChanged(CapturedImage check, TextSnapshot snapshot, TextSelection? selection)
+    private static bool ContentChanged(ulong[] tiles, RectD region, TextSnapshot snapshot, TextSelection? selection)
     {
-        var tiles = check.TileFingerprints();
         if (tiles.Length != snapshot.Tiles.Length) return true;
         int changed = 0;
         bool nearSelection = false;
@@ -311,7 +312,7 @@ internal sealed class TextTracker : IDisposable
             if (tiles[i] == snapshot.Tiles[i]) continue;
             changed++;
             if (selection is null) continue;
-            var t = check.TileRect(i);
+            var t = CapturedImage.TileRect(i, region.Left, region.Top, region.Width, region.Height);
             if (t.Left < near.Right && t.Right > near.Left && t.Top < near.Bottom && t.Bottom > near.Top) nearSelection = true;
         }
         return nearSelection || changed > tiles.Length * 0.08;
@@ -375,14 +376,14 @@ internal sealed class TextTracker : IDisposable
         return new CapturedImage { Left = image.Left + x0, Top = image.Top + y0, Width = w, Height = h, Pixels = px };
     }
 
-    private static CapturedImage? CaptureAround(double x, double y, MonitorInfo monitor)
+    private CapturedImage? CaptureAround(double x, double y, MonitorInfo monitor)
     {
         var m = monitor.Bounds;
         int w = (int)Math.Min(RegionWidth, m.Width);
         int h = (int)Math.Min(RegionHeight, m.Height);
         int left = (int)Math.Clamp(x - w / 2.0, m.Left, m.Right - w);
         int top = (int)Math.Clamp(y - h / 2.0, m.Top, m.Bottom - h);
-        return ScreenCapture.Capture(left, top, w, h);
+        return _surface.Capture(left, top, w, h);
     }
 
     /// <summary>
@@ -404,5 +405,6 @@ internal sealed class TextTracker : IDisposable
         _wake.Set();
         _thread.Join(2000);
         _wake.Dispose();
+        if (!_thread.IsAlive) _surface.Dispose(); // tylko gdy wątek OCR już nie używa bufora
     }
 }
