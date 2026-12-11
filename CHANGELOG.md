@@ -3,6 +3,12 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The on-screen hint no longer flickers while you resize the bright area with the Dismantle key and the wheel or by
+  dragging: it stays put and only its text changes.
+
 ## [1.0.0] - first public release
 
 ### Focus modes
