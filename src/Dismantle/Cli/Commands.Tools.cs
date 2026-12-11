@@ -395,6 +395,34 @@ internal static partial class Commands
         };
         yield return new CommandDef
         {
+            Path = "dev bench",
+            Group = group,
+            Summary = "Measure how long the profile preview in Settings takes to draw one frame, for each default profile",
+            Details = "Draws offscreen, nothing appears on the screen. dimMs = the per-pixel dimming, frameMs = the whole preview frame (OnRender, without the GPU). Every slider move and every mouse move over the preview costs one frame; above ~12 ms the window starts to stutter.",
+            DevOnly = true,
+            Options = [new OptDef { Name = "frames", Value = "n", Help = "Frames per measurement (default 30)." }],
+            Examples = ["dismantle --dev dev bench --frames 60"],
+            Run = ctx =>
+            {
+                int frames = ctx.Args.Int("frames", 30, 1, 1000);
+                UI.WpfHost.Ensure();
+                var rows = new List<object>();
+                foreach (var (w, h, scale) in new[] { (560.0, 210.0, 1.0), (900.0, 210.0, 1.5) })
+                {
+                    foreach (var profile in Config.AppConfig.CreateDefaultProfiles())
+                    {
+                        var preview = new UI.Controls.ProfilePreview { Profile = profile };
+                        preview.Measure(new System.Windows.Size(w, h));
+                        preview.Arrange(new System.Windows.Rect(0, 0, w, h));
+                        var (dim, frame) = preview.Benchmark(scale, frames);
+                        rows.Add(new { profile = profile.Name, size = $"{w}x{h} @{scale * 100:0}%", dimMs = Math.Round(dim, 2), frameMs = Math.Round(frame, 2) });
+                    }
+                }
+                return rows;
+            },
+        };
+        yield return new CommandDef
+        {
             Path = "dev throw",
             Group = group,
             Summary = "Raise a test error in the running app to check logging, fail-fast and crash reports",

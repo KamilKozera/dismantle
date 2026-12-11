@@ -3,6 +3,13 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The profile preview in Settings draws 2 to 4 times faster: the dimming is computed on all processor cores, so
+  moving a slider or the mouse over the preview no longer stutters, even in a wide window at 150% scaling. The
+  heaviest default profile went from about 11 ms to about 3 ms per frame. `dismantle --dev dev bench` measures it.
+
 ## [1.0.0] - first public release
 
 ### Focus modes
