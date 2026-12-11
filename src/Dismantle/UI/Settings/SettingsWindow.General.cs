@@ -149,7 +149,11 @@ public partial class SettingsWindow
         LanguageBox.SelectionChanged += (_, _) =>
         {
             if (_loading || LanguageBox.SelectedItem is not ComboBoxItem { Tag: string code }) return;
-            EditGeneral(cfg => cfg.Language = code);
+            EditGeneral(cfg =>
+            {
+                cfg.Language = code;
+                cfg.TranslateDefaultProfileNames();
+            });
         };
         OcrBox.SelectionChanged += (_, _) =>
         {

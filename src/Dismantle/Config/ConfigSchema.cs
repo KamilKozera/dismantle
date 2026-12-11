@@ -246,7 +246,11 @@ public static class ConfigSchema
     [
         G("version", [], FieldKind.Integer, "Format version of config.json (set by Dismantle).", c => c.Version, (_, _) => { }, 1, 100, readOnly: true),
         G("activeProfile", ["profile"], FieldKind.Text, "Name of the active profile (prefer `dismantle profile select`).", c => c.ActiveProfile, (c, v) => c.ActiveProfile = (string)v!),
-        G("language", ["lang"], FieldKind.Language, "Language of windows, menus and hints (auto = Windows display language).", c => c.Language, (c, v) => c.Language = (string)v!),
+        G("language", ["lang"], FieldKind.Language, "Language of windows, menus and hints (auto = Windows display language).", c => c.Language, (c, v) =>
+        {
+            c.Language = (string)v!;
+            c.TranslateDefaultProfileNames();
+        }),
         G("ocrLanguage", ["ocr"], FieldKind.OcrLanguage, "Text recognition language (auto = UI language if installed, then Windows languages).", c => c.OcrLanguage, (c, v) => c.OcrLanguage = (string)v!),
         G("dismantleKey", ["key"], FieldKind.Key, "The Dismantle key: tap = on/off, hold = peek, combine with 1-9, M, B, P, arrows, wheel, drag.", c => c.DismantleKey, (c, v) => c.DismantleKey = (string)v!),
         G("holdDelayMs", ["hold", "holdDelay"], FieldKind.Integer, "How long the Dismantle key must be held before peeking.", c => c.HoldDelayMs, (c, v) => c.HoldDelayMs = (int)v!, 100, 2000, "ms"),

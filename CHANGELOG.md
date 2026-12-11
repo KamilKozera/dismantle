@@ -3,6 +3,14 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Default profiles that were never renamed now follow the app language: switching the language (or starting with
+  settings from another language) translates their names. Renamed profiles keep their names.
+- "Outlined spotlight" is now the first default profile (<kbd>Right Ctrl</kbd> + <kbd>1</kbd>) and the one a new
+  install starts with.
+
 ## [1.0.0] - first public release
 
 ### Focus modes

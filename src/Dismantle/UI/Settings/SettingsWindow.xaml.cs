@@ -202,6 +202,7 @@ public partial class SettingsWindow : Window
             FillCombos();
             LoadGeneral();
             RefreshList();
+            if (_selected is not null && !NameBox.IsKeyboardFocused) NameBox.Text = _selected.Name; // domyślne nazwy idą za językiem
             BuildShortcuts();
             SelectComboTag(AxisBox, _selected?.AxisLock ?? AxisLock.None);
             SelectComboTag(MonitorsBox, _selected?.Monitors ?? MonitorPolicy.All);

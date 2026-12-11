@@ -70,6 +70,8 @@ internal sealed partial class DismantleApp : ApplicationContext
             _store.Save();
         }
         Loc.Instance.SetLanguage(_store.Config.Language);
+        // Nieprzemianowane domyślne profile mają nazwy w języku programu (np. ustawienia z czasów innego języka).
+        if (_store.Config.TranslateDefaultProfileNames()) _store.Save();
         _store.Reloaded += OnConfigReloaded;
         _store.ReloadFailed += msg => ShowBalloon(Loc.T("error.config.title"), msg + "\n" + Loc.T("error.config.kept"), ToolTipIcon.Warning);
 

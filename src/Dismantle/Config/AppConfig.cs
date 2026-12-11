@@ -107,8 +107,54 @@ public sealed class AppConfig
         Smoothing = 0.06,
     };
 
+    /// <summary>Klucze tłumaczeń nazw domyślnych profili.</summary>
+    private static readonly string[] DefaultNameKeys =
+    [
+        "profile.default.outlined", "profile.default.spotlight", "profile.default.ruler",
+        "profile.default.paragraph", "profile.default.element", "profile.default.window",
+    ];
+
+    /// <summary>
+    /// Profile, które nadal mają nazwę domyślną (w dowolnym obsługiwanym języku, czyli nikt ich nie przemianował),
+    /// dostają tę nazwę w podanym języku (domyślnie: języku z ustawień). Wywoływane po wczytaniu ustawień
+    /// i przy zmianie języka, żeby nazwy szły za językiem programu. Nazwy zmienione przez użytkownika zostają.
+    /// </summary>
+    /// <returns>true, jeśli któraś nazwa się zmieniła (trzeba zapisać).</returns>
+    public bool TranslateDefaultProfileNames(string? language = null)
+    {
+        var target = Loc.StringsFor(Loc.Resolve(language ?? Language));
+        var all = Loc.Languages.Select(l => Loc.StringsFor(l.Code)).ToList();
+        bool changed = false;
+        foreach (var p in Profiles)
+        {
+            var key = DefaultNameKeys.FirstOrDefault(k => all.Any(s => s.TryGetValue(k, out var name) && name == p.Name));
+            if (key is null || !target.TryGetValue(key, out var translated) || translated == p.Name) continue;
+            if (Profiles.Any(o => o != p && string.Equals(o.Name, translated, StringComparison.OrdinalIgnoreCase))) continue;
+            if (ActiveProfile == p.Name) ActiveProfile = translated;
+            p.Name = translated;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>Domyślne profile. Pierwszy (aktywny na start, skrót klawisz + 1) to prostokąt z obwódką.</summary>
     public static IEnumerable<Profile> CreateDefaultProfiles()
     {
+        yield return new Profile
+        {
+            Name = Loc.T("profile.default.outlined"),
+            Mode = FocusMode.Spotlight,
+            Width = 1000,
+            Height = 360,
+            CornerRadius = 22,
+            Feather = 8,
+            DimColor = "#0B1220",
+            DimOpacity = 0.8,
+            BorderColor = "#5AB4FF",
+            BorderWidth = 2,
+            BorderOpacity = 0.9,
+            Glow = 14,
+        };
         yield return new Profile
         {
             Name = Loc.T("profile.default.spotlight"),
@@ -139,21 +185,6 @@ public sealed class AppConfig
             Feather = 0,
             DimOpacity = 0.6,
             Smoothing = 0.09,
-        };
-        yield return new Profile
-        {
-            Name = Loc.T("profile.default.outlined"),
-            Mode = FocusMode.Spotlight,
-            Width = 1000,
-            Height = 360,
-            CornerRadius = 22,
-            Feather = 8,
-            DimColor = "#0B1220",
-            DimOpacity = 0.8,
-            BorderColor = "#5AB4FF",
-            BorderWidth = 2,
-            BorderOpacity = 0.9,
-            Glow = 14,
         };
     }
 }
