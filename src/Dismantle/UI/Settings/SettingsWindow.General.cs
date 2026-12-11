@@ -32,7 +32,7 @@ public partial class SettingsWindow
             FillCombo(MonitorsBox,
                 (MonitorPolicy.All, Loc.T("monitors.All")),
                 (MonitorPolicy.CursorMonitor, Loc.T("monitors.CursorMonitor")));
-            FillCombo(KeyBox, DismantleKeyHandler.SupportedKeys.Select(k => (k.Value, k.Display)).ToArray());
+            FillKeyBox();
 
             FillCombo(LanguageBox, Loc.Choices().ToArray());
 
@@ -131,18 +131,96 @@ public partial class SettingsWindow
         }
     }
 
+    /// <summary>Lista klawiszy Dismantle: gotowe propozycje i, jeśli inny, klawisz wybrany przyciskiem "Inny klawisz…".</summary>
+    private void FillKeyBox()
+    {
+        var keys = DismantleKeyHandler.SupportedKeys.Select(k => (k.Value, k.Display)).ToList();
+        int vk = DismantleKeyHandler.ParseKey(Store.Config.DismantleKey);
+        if (keys.All(k => DismantleKeyHandler.ParseKey(k.Value) != vk))
+            keys.Add((DismantleKeyHandler.KeyName(vk), DismantleKeyHandler.KeyDisplayName(vk)));
+        FillCombo(KeyBox, keys.ToArray());
+    }
+
+    private void ApplyDismantleKey(string key)
+    {
+        EditGeneral(cfg => cfg.DismantleKey = key);
+        BuildShortcuts();
+        RefreshList();
+        UpdateModeUi();
+        RefreshState();
+    }
+
+    // ---------------- Inny klawisz: następny naciśnięty klawisz zostaje klawiszem Dismantle ----------------
+
+    private Action? _stopCapture;
+    private System.Windows.Threading.DispatcherTimer? _captureTimeout;
+
+    private void ToggleKeyCapture()
+    {
+        if (_stopCapture is not null)
+        {
+            StopKeyCapture();
+            return;
+        }
+        if (_host.CaptureKey is not { } capture) return;
+        KeyCaptureButton.Content = Loc.T("shortcuts.key.press");
+        _stopCapture = capture(OnKeyCaptured);
+        // Gdyby nikt nic nie nacisnął: po 15 s przycisk wraca do zwykłego stanu.
+        _captureTimeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _captureTimeout.Tick += (_, _) => StopKeyCapture();
+        _captureTimeout.Start();
+    }
+
+    private void StopKeyCapture()
+    {
+        _stopCapture?.Invoke();
+        _stopCapture = null;
+        _captureTimeout?.Stop();
+        _captureTimeout = null;
+        KeyCaptureButton.Content = Loc.T("shortcuts.key.other");
+    }
+
+    private void OnKeyCaptured(int vk)
+    {
+        _stopCapture = null; // przechwytywanie już się skończyło (hak sam je wyłącza)
+        StopKeyCapture();
+        if (vk == 0x1B) return; // Esc: anuluj
+
+        var display = DismantleKeyHandler.KeyDisplayName(vk);
+        if (!DismantleKeyHandler.CanBeDismantleKey(vk))
+        {
+            Status(Loc.T("shortcuts.key.typing", display));
+            return;
+        }
+
+        var name = DismantleKeyHandler.KeyName(vk);
+        Log.Info(LogCat.Ui, "Dismantle key chosen by pressing it", new { key = name, virtualKey = $"0x{vk:X2}" });
+        ApplyDismantleKey(name);
+        bool prev = _loading;
+        _loading = true;
+        try
+        {
+            FillKeyBox();
+            LoadGeneral();
+        }
+        finally
+        {
+            _loading = prev;
+        }
+        Status(Loc.T("shortcuts.key.saved", display));
+    }
+
     private void WireGeneralEvents()
     {
         // Skróty
         KeyBox.SelectionChanged += (_, _) =>
         {
             if (_loading || KeyBox.SelectedItem is not ComboBoxItem { Tag: string key }) return;
-            EditGeneral(cfg => cfg.DismantleKey = key);
-            BuildShortcuts();
-            RefreshList();
-            UpdateModeUi();
-            RefreshState();
+            ApplyDismantleKey(key);
         };
+        KeyCaptureButton.Click += (_, _) => ToggleKeyCapture();
+        KeyCaptureButton.Visibility = _host.CaptureKey is null ? Visibility.Collapsed : Visibility.Visible;
+        Closed += (_, _) => StopKeyCapture();
         HoldRow.ValueCommitted += (_, v) => EditGeneral(cfg => cfg.HoldDelayMs = (int)v);
 
         // Ogólne

@@ -49,7 +49,7 @@ public sealed class FieldDef
         FieldKind.Enum => string.Join("|", Enum.GetNames(EnumType!).Select(Camel)),
         FieldKind.Language => "auto|" + string.Join("|", Loc.Languages.Select(l => l.Code)),
         FieldKind.OcrLanguage => "auto or a Windows language tag (see `dismantle ocr languages`)",
-        FieldKind.Key => "RightCtrl|RightShift|Apps|ScrollLock|Pause|Insert|F13…F24",
+        FieldKind.Key => "RightCtrl|LeftCtrl|RightShift|RightAlt|CapsLock|Apps|ScrollLock|Pause|Insert|F1…F24 (any key you don't type with)",
         _ => "text",
     };
 
@@ -112,8 +112,8 @@ public sealed class FieldDef
                 return raw.Length == 0 ? "auto" : raw;
             case FieldKind.Key:
             {
-                if (!DismantleKeyHandler.IsKnownKey(raw))
-                    throw Invalid(raw, $"Expected one of: {Accepts}. Right Alt is not allowed (it is AltGr on many keyboards).");
+                if (!DismantleKeyHandler.IsAllowedKey(raw))
+                    throw Invalid(raw, $"Expected {Accepts}. Letters, digits, space, punctuation, Enter, Tab, Backspace, Esc and arrows are not allowed.");
                 return raw;
             }
             default:

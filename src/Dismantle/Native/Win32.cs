@@ -268,4 +268,10 @@ internal static class Win32
     }
 
     public static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    /// <summary>MAPVK_VK_TO_CHAR: znak klawisza w bieżącym układzie klawiatury (bez Shift), 0 gdy klawisz nie pisze znaku.</summary>
+    public const uint MAPVK_VK_TO_CHAR = 2;
+
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 }

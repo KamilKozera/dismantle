@@ -3,6 +3,17 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Any key you don't type with can be the Dismantle key: Settings > Keyboard & mouse > "Other key…", then press it.
+  Letters, digits, space, punctuation, Enter, Tab, Backspace, Esc and arrows are refused. The list also offers
+  Caps Lock, and `dismantle config set dismantleKey` accepts names such as LeftCtrl, RightAlt or F5.
+
+### Fixed
+- A Dismantle key that isn't Ctrl, Shift, Alt or Windows (Menu, Insert, Scroll Lock, Caps Lock, F13…) no longer
+  also does its usual job, such as opening the context menu or switching insert mode.
+
 ## [1.0.0] - first public release
 
 ### Focus modes
