@@ -1,8 +1,8 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Dismantle.Core;
 using Dismantle.Diagnostics;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
-using Windows.Security.Cryptography;
 
 namespace Dismantle.Text;
 
@@ -124,8 +124,10 @@ internal sealed class OcrService
                 Buffer.BlockCopy(source, y * srcW * 4, pixels, y * w * 4, w * 4);
         }
 
+        // Bufor WinRT wskazuje wprost na tablicę (CryptographicBuffer.CreateFromByteArray robił jeszcze jedną kopię
+        // całego obrazu, do 13 MB na każde rozpoznanie); jedyna kopia powstaje w SoftwareBitmap.
         using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(
-            CryptographicBuffer.CreateFromByteArray(pixels), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Ignore);
+            pixels.AsBuffer(0, w * h * 4), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Ignore);
         var ocr = _engine.RecognizeAsync(bitmap).AsTask().GetAwaiter().GetResult();
 
         foreach (var line in ocr.Lines)
