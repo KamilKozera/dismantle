@@ -9,9 +9,14 @@ namespace Dismantle.UI.Settings;
 /// <param name="GeneralChanged">Zmieniono ustawienia ogólne (klawisz, język…) - zastosuj je.</param>
 /// <param name="ConfigReplaced">Cała konfiguracja podmieniona (np. „Cofnij zmiany”).</param>
 /// <param name="OpenTour">Otwórz samouczek.</param>
+/// <param name="CaptureKey">
+/// Przechwyć następny naciśnięty klawisz (kod wirtualny), np. do wyboru klawisza Dismantle. Zwraca akcję, która
+/// przerywa przechwytywanie. Brak (null) tam, gdzie nie ma haka klawiatury (np. `ui snapshot`).
+/// </param>
 internal sealed record SettingsHost(
     ConfigStore Store,
     FocusController Controller,
     Action GeneralChanged,
     Action<AppConfig> ConfigReplaced,
-    Action OpenTour);
+    Action OpenTour,
+    Func<Action<int>, Action>? CaptureKey = null);

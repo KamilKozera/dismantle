@@ -237,9 +237,9 @@ public static class ConfigValidator
                         Add(result, "warning", ErrorCodes.ConfigInvalidValue, path, positions,
                             $"Language \"{text}\" is not supported; the Windows display language will be used. {expected}", null);
                         break;
-                    case FieldKind.Key when !DismantleKeyHandler.IsKnownKey(text):
+                    case FieldKind.Key when !DismantleKeyHandler.IsAllowedKey(text):
                         Add(result, "warning", ErrorCodes.ConfigInvalidValue, path, positions,
-                            $"Unknown key \"{text}\"; Right Ctrl will be used. {expected}", null);
+                            $"\"{text}\" cannot be the Dismantle key (unknown, or used for typing); Right Ctrl will be used. {expected}", null);
                         break;
                     case FieldKind.Text when string.IsNullOrWhiteSpace(text) && field.Name == "name":
                         Add(result, "warning", ErrorCodes.ConfigInvalidValue, path, positions, "A profile name is empty; Dismantle will name it \"Profile\".", null);

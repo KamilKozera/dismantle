@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Diagnostics;
+using Dismantle.Input;
 using Dismantle.Ipc;
 using Dismantle.Localization;
 using Dismantle.Text;
@@ -68,6 +69,7 @@ internal static partial class SelfTest
             ("config: default profile names follow the language", "src/Dismantle/Config/AppConfig.cs", DefaultProfileNames),
             ("text: sentences and abbreviations", "src/Dismantle/Text/TextLayout.cs", Sentences),
             ("text: paragraphs from line spacing", "src/Dismantle/Text/TextLayout.cs", Paragraphs),
+            ("input: any key you don't type with can be the Dismantle key", "src/Dismantle/Input/DismantleKeyHandler.cs", DismantleKeys),
             ("errors: catalog is consistent", "src/Dismantle/Diagnostics/Errors.cs", ErrorCatalog),
             ("cli: every command and example parses", "src/Dismantle/Cli/Commands*.cs", CommandExamples),
             ("log: JSON lines round-trip", "src/Dismantle/Diagnostics/LogPipeline.cs", LogRoundTrip),
@@ -231,6 +233,24 @@ internal static partial class SelfTest
         c.Equal(cfg.Profiles[1].Name, cfg.ActiveProfile, "the active profile follows the new name");
         c.True(!cfg.TranslateDefaultProfileNames(), "a second call renamed profiles again");
         c.Detail = "pl → en, renamed profiles kept";
+    }
+
+    private static void DismantleKeys(Checker c)
+    {
+        int allowed = 0;
+        for (int vk = 1; vk < 255; vk++)
+        {
+            if (!DismantleKeyHandler.CanBeDismantleKey(vk) || !Enum.IsDefined(typeof(System.Windows.Forms.Keys), vk)) continue;
+            var name = DismantleKeyHandler.KeyName(vk);
+            c.True(DismantleKeyHandler.TryParseKey(name, out var back) && back == vk, $"key 0x{vk:X2} is saved as \"{name}\" but read back as 0x{back:X2}");
+            allowed++;
+        }
+        foreach (var typing in new[] { "A", "M", "D1", "Space", "Return", "Escape", "Down", "NumPad1", "OemPeriod" })
+            c.True(!DismantleKeyHandler.IsAllowedKey(typing), $"the typing key \"{typing}\" is accepted as the Dismantle key");
+        foreach (var key in new[] { "RightCtrl", "LeftCtrl", "RightAlt", "CapsLock", "F5", "F13", "Insert", "Apps", "" })
+            c.True(DismantleKeyHandler.IsAllowedKey(key), $"\"{key}\" is refused as the Dismantle key");
+        c.Equal(0xA3, DismantleKeyHandler.ParseKey("A"), "a typing key in config.json falls back to Right Ctrl");
+        c.Detail = $"{allowed} keys can be the Dismantle key";
     }
 
     private static void Validator(Checker c)

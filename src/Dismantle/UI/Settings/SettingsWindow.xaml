@@ -264,7 +264,10 @@
                 <StackPanel Margin="28,18,28,32" MaxWidth="980" HorizontalAlignment="Stretch">
                     <TextBlock Style="{StaticResource PageTitleText}" Text="{l:T shortcuts.title}" />
                     <ui:SettingsCard Glyph="&#xE765;" Header="{l:T shortcuts.key}" Description="{l:T shortcuts.key.desc}">
-                        <ComboBox x:Name="KeyBox" MinWidth="220" />
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox x:Name="KeyBox" MinWidth="220" AutomationProperties.Name="{l:T shortcuts.key}" />
+                            <Button x:Name="KeyCaptureButton" Margin="8,0,0,0" MinWidth="120" Content="{l:T shortcuts.key.other}" />
+                        </StackPanel>
                     </ui:SettingsCard>
                     <StackPanel x:Name="ShortcutsPanel" />
                     <TextBlock x:Name="ShortcutsNote" Style="{StaticResource SecondaryText}" FontSize="13" Margin="2,18,0,0" TextWrapping="Wrap" />

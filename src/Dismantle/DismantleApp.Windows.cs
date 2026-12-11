@@ -28,7 +28,8 @@ internal sealed partial class DismantleApp
         try
         {
             EnsureWpf();
-            var window = new SettingsWindow(new SettingsHost(_store, _controller, OnGeneralSettingsChanged, ApplyConfig, () => OpenTour()));
+            var window = new SettingsWindow(new SettingsHost(_store, _controller, OnGeneralSettingsChanged, ApplyConfig, () => OpenTour(),
+                CaptureKey: onKey => _keys.BeginCapture(onKey)));
             System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
             window.Closed += (_, _) =>
             {

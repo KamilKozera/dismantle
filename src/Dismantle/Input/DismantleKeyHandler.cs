@@ -43,6 +43,10 @@ internal sealed class DismantleKeyHandler : IDisposable
     private int _hookFailures;
 
     private int _vk;
+    private bool _swallowSelf; // klawisz, który nie jest modyfikatorem (np. Caps Lock), nie trafia do programów
+    private long _downSince;
+    private Action<int>? _capture; // wybór klawisza w ustawieniach: następny klawisz zamiast akcji
+    private int _captureVk;
     private bool _down;
     private bool _comboUsed;
     private bool _holdActive;
@@ -52,6 +56,7 @@ internal sealed class DismantleKeyHandler : IDisposable
     {
         _ui = ui;
         _vk = ParseKey(keyName);
+        _swallowSelf = !IsModifier(_vk);
         _holdTimer = new System.Windows.Forms.Timer { Interval = Math.Clamp(holdDelayMs, 100, 2000) };
         _holdTimer.Tick += (_, _) => OnHoldTimer();
         _releaseWatch = new System.Windows.Forms.Timer { Interval = 150 };
@@ -128,7 +133,25 @@ internal sealed class DismantleKeyHandler : IDisposable
     public void Configure(string keyName, int holdDelayMs)
     {
         _vk = ParseKey(keyName);
+        _swallowSelf = !IsModifier(_vk);
         _holdTimer.Interval = Math.Clamp(holdDelayMs, 100, 2000);
+    }
+
+    /// <summary>
+    /// Przechwyć następny klawisz (wybór klawisza Dismantle w ustawieniach). Nic się wtedy nie włącza, a klawisz nie
+    /// trafia do programów. Liczy się ostatni klawisz wciśnięty przed pierwszym puszczeniem: przy AltGr Windows
+    /// dokłada sztuczny lewy Ctrl przed prawym Altem. Zwraca akcję, która przerywa przechwytywanie.
+    /// </summary>
+    public Action BeginCapture(Action<int> onKey)
+    {
+        if (_down) Release(allowTap: false);
+        _captureVk = 0;
+        _capture = onKey;
+        return () =>
+        {
+            _capture = null;
+            _captureVk = 0;
+        };
     }
 
     // ---------------- Klawiatura ----------------
@@ -139,6 +162,19 @@ internal sealed class DismantleKeyHandler : IDisposable
         bool isUp = message is Win32.WM_KEYUP or Win32.WM_SYSKEYUP;
         uint vk = data.vkCode;
 
+        if (_capture is { } capture)
+        {
+            if (isDown) _captureVk = (int)vk;
+            else if (isUp && _captureVk != 0)
+            {
+                int key = _captureVk;
+                _capture = null;
+                _captureVk = 0;
+                _ui.Post(_ => capture(key), null);
+            }
+            return true;
+        }
+
         if (vk == _vk)
         {
             if (isDown)
@@ -146,6 +182,7 @@ internal sealed class DismantleKeyHandler : IDisposable
                 if (!_down)
                 {
                     _down = true;
+                    _downSince = Environment.TickCount64;
                     _comboUsed = false;
                     _holdActive = false;
                     _holdTimer.Stop();
@@ -159,7 +196,9 @@ internal sealed class DismantleKeyHandler : IDisposable
             {
                 Release(allowTap: true);
             }
-            return false; // samego klawisza nie zjadamy - programy widzą normalny Ctrl
+            // Modyfikatora (np. prawy Ctrl) nie zjadamy - programy widzą normalny Ctrl. Inny klawisz (Caps Lock,
+            // Insert, F13…) zjadamy, żeby przy okazji nie robił swojego (nie przełączał wielkich liter itp.).
+            return _swallowSelf;
         }
 
         if (isUp && _swallowedKeys.Remove(vk)) return true;
@@ -234,7 +273,10 @@ internal sealed class DismantleKeyHandler : IDisposable
     /// <summary>Gdyby zdarzenie puszczenia klawisza nie dotarło (np. ekran blokady), nie zostawiaj stanu "wciśnięty".</summary>
     private void CheckStuckKey()
     {
-        if (_down && !Win32.IsKeyDown(_vk)) Release(allowTap: false);
+        if (!_down) return;
+        // Zjadany klawisz nie zmienia stanu, który widzi GetAsyncKeyState - wtedy tylko limit czasu (30 s).
+        bool released = _swallowSelf ? Environment.TickCount64 - _downSince > 30_000 : !Win32.IsKeyDown(_vk);
+        if (released) Release(allowTap: false);
     }
 
     // ---------------- Mysz ----------------
@@ -296,12 +338,15 @@ internal sealed class DismantleKeyHandler : IDisposable
 
     // ---------------- Nazwy klawiszy ----------------
 
-    /// <summary>Klawisze, które można wybrać w ustawieniach: (wartość w config.json, nazwa w bieżącym języku).</summary>
+    private static string T(string key) => Localization.Loc.T(key);
+
+    /// <summary>Klawisze z listy w ustawieniach: (wartość w config.json, nazwa w bieżącym języku). Inne: "Inny klawisz…".</summary>
     public static IReadOnlyList<(string Value, string Display)> SupportedKeys =>
     [
-        ("RightCtrl", Localization.Loc.T("key.rightCtrl")),
-        ("RightShift", Localization.Loc.T("key.rightShift")),
-        ("Apps", Localization.Loc.T("key.apps")),
+        ("RightCtrl", T("key.rightCtrl")),
+        ("RightShift", T("key.rightShift")),
+        ("CapsLock", "Caps Lock"),
+        ("Apps", T("key.apps")),
         ("ScrollLock", "Scroll Lock"),
         ("Pause", "Pause / Break"),
         ("Insert", "Insert"),
@@ -310,22 +355,104 @@ internal sealed class DismantleKeyHandler : IDisposable
     ];
 
     /// <summary>Krótka nazwa klawisza do podpowiedzi i skrótów (np. „Prawy Ctrl”).</summary>
-    public static string KeyDisplayName(string keyName) => ParseKey(keyName) switch
+    public static string KeyDisplayName(string keyName) => KeyDisplayName(ParseKey(keyName));
+
+    /// <summary>Krótka nazwa klawisza o kodzie <paramref name="vk"/> (także klawiszy do pisania, do komunikatów).</summary>
+    public static string KeyDisplayName(int vk)
     {
-        0xA3 => Localization.Loc.T("key.rightCtrl"),
-        0xA1 => Localization.Loc.T("key.rightShift"),
-        0x5D => Localization.Loc.T("key.menu"),
-        0x91 => "Scroll Lock",
+        switch (vk)
+        {
+            case 0xA3: return T("key.rightCtrl");
+            case 0xA2: return T("key.leftCtrl");
+            case 0xA1: return T("key.rightShift");
+            case 0xA0: return T("key.leftShift");
+            case 0xA5: return T("key.rightAlt");
+            case 0xA4: return T("key.leftAlt");
+            case 0x5B: return T("key.leftWin");
+            case 0x5C: return T("key.rightWin");
+            case 0x5D: return T("key.menu");
+            case 0x20: return T("key.space");
+            case 0x14: return "Caps Lock";
+            case 0x90: return "Num Lock";
+            case 0x91: return "Scroll Lock";
+            case 0x13: return "Pause";
+            case 0x2D: return "Insert";
+            case 0x2E: return "Delete";
+            case 0x24: return "Home";
+            case 0x23: return "End";
+            case 0x21: return "Page Up";
+            case 0x22: return "Page Down";
+            case 0x2C: return "Print Screen";
+            case 0x0D: return "Enter";
+            case 0x09: return "Tab";
+            case 0x08: return "Backspace";
+            case 0x1B: return "Esc";
+            case 0x25: return "←";
+            case 0x26: return "↑";
+            case 0x27: return "→";
+            case 0x28: return "↓";
+        }
+        if (vk is >= 0x70 and <= 0x87) return $"F{vk - 0x70 + 1}";
+        if (vk is >= 0x60 and <= 0x69) return $"Num {vk - 0x60}";
+        // Klawisz, który pisze znak (litera, cyfra, interpunkcja): ten znak w bieżącym układzie klawiatury.
+        var ch = (char)(Win32.MapVirtualKey((uint)vk, Win32.MAPVK_VK_TO_CHAR) & 0xFFFF);
+        if (ch > ' ' && !char.IsControl(ch)) return char.ToUpper(ch, System.Globalization.CultureInfo.CurrentCulture).ToString();
+        return ((Keys)vk).ToString();
+    }
+
+    /// <summary>Nazwa klawisza do config.json (odczytywana z powrotem przez <see cref="TryParseKey"/>).</summary>
+    public static string KeyName(int vk) => vk switch
+    {
+        0xA3 => "RightCtrl",
+        0xA2 => "LeftCtrl",
+        0xA1 => "RightShift",
+        0xA0 => "LeftShift",
+        0xA5 => "RightAlt",
+        0xA4 => "LeftAlt",
+        0x5B => "LeftWin",
+        0x5C => "RightWin",
+        0x5D => "Apps",
+        0x14 => "CapsLock",
+        0x90 => "NumLock",
+        0x91 => "ScrollLock",
         0x13 => "Pause",
         0x2D => "Insert",
-        var vk when vk is >= 0x7C and <= 0x87 => $"F{vk - 0x7C + 13}",
-        var vk => ((Keys)vk).ToString(),
+        0x2E => "Delete",
+        >= 0x70 and <= 0x87 => $"F{vk - 0x70 + 1}",
+        _ => ((Keys)vk).ToString(),
     };
 
-    public static int ParseKey(string? name) => TryParseKey(name, out var vk) ? vk : 0xA3;
+    /// <summary>
+    /// Czy klawisz może być klawiszem Dismantle. Nie mogą: klawisze do pisania (litery, cyfry, spacja, interpunkcja,
+    /// klawiatura numeryczna, Enter, Tab, Backspace, Esc) i strzałki - są potrzebne w programach i w skrótach
+    /// Dismantle (cyfry, M, B, P, strzałki). Każdy inny klawisz może.
+    /// </summary>
+    public static bool CanBeDismantleKey(int vk) => vk switch
+    {
+        <= 0x07 or >= 0xFF => false,                       // brak klawisza i przyciski myszy
+        0x08 or 0x09 or 0x0D or 0x1B or 0x20 => false,     // Backspace, Tab, Enter, Esc, spacja
+        0x10 or 0x11 or 0x12 => false,                     // Shift, Ctrl, Alt bez strony (hak podaje lewy albo prawy)
+        >= 0x25 and <= 0x28 => false,                      // strzałki
+        >= 0x30 and <= 0x39 => false,                      // cyfry
+        >= 0x41 and <= 0x5A => false,                      // litery
+        >= 0x60 and <= 0x6F => false,                      // klawiatura numeryczna
+        >= 0xBA and <= 0xC0 => false,                      // interpunkcja (OEM)
+        >= 0xDB and <= 0xDF => false,
+        0xE2 => false,
+        _ => true,
+    };
+
+    /// <summary>Modyfikator (Ctrl, Shift, Alt, Windows): nie jest zjadany, bo programy używają go w skrótach.</summary>
+    private static bool IsModifier(int vk) => vk is >= 0xA0 and <= 0xA5 or 0x5B or 0x5C;
+
+    /// <summary>Kod klawisza z config.json; nieznana albo niedozwolona nazwa (np. litera) → prawy Ctrl.</summary>
+    public static int ParseKey(string? name) => TryParseKey(name, out var vk) && CanBeDismantleKey(vk) ? vk : 0xA3;
 
     /// <summary>Czy nazwa klawisza jest znana (bez cichego zastępowania prawym Ctrl) - do walidacji.</summary>
     public static bool IsKnownKey(string? name) => !string.IsNullOrWhiteSpace(name) && TryParseKey(name, out _);
+
+    /// <summary>Znana nazwa klawisza, który może być klawiszem Dismantle (pusta = domyślny prawy Ctrl).</summary>
+    public static bool IsAllowedKey(string? name) => TryParseKey(name, out var vk) && CanBeDismantleKey(vk);
 
     public static bool TryParseKey(string? name, out int vk)
     {
@@ -342,15 +469,56 @@ internal sealed class DismantleKeyHandler : IDisposable
             case "rcontrolkey":
                 vk = 0xA3;
                 return true;
+            case "leftctrl":
+            case "lctrl":
+            case "leftcontrol":
+            case "lcontrol":
+            case "lcontrolkey":
+                vk = 0xA2;
+                return true;
             case "rightshift":
             case "rshift":
             case "rshiftkey":
                 vk = 0xA1;
                 return true;
+            case "leftshift":
+            case "lshift":
+            case "lshiftkey":
+                vk = 0xA0;
+                return true;
+            case "rightalt":
+            case "ralt":
+            case "altgr":
+            case "rmenu":
+                vk = 0xA5;
+                return true;
+            case "leftalt":
+            case "lalt":
+            case "lmenu":
+                vk = 0xA4;
+                return true;
+            case "leftwin":
+            case "lwin":
+            case "leftwindows":
+                vk = 0x5B;
+                return true;
+            case "rightwin":
+            case "rwin":
+            case "rightwindows":
+                vk = 0x5C;
+                return true;
             case "apps":
             case "menu":
             case "contextmenu":
                 vk = 0x5D;
+                return true;
+            case "capslock":
+            case "caps":
+            case "capital":
+                vk = 0x14;
+                return true;
+            case "numlock":
+                vk = 0x90;
                 return true;
             case "scrolllock":
             case "scroll":
@@ -364,10 +532,14 @@ internal sealed class DismantleKeyHandler : IDisposable
             case "ins":
                 vk = 0x2D;
                 return true;
+            case "delete":
+            case "del":
+                vk = 0x2E;
+                return true;
         }
-        if (n.Length >= 3 && n[0] == 'f' && int.TryParse(n[1..], out var f) && f is >= 13 and <= 24)
+        if (n.Length >= 2 && n[0] == 'f' && int.TryParse(n[1..], out var f) && f is >= 1 and <= 24)
         {
-            vk = 0x7C + (f - 13);
+            vk = 0x70 + (f - 1);
             return true;
         }
         if (Enum.TryParse<Keys>(name, ignoreCase: true, out var key) && (int)key is > 0 and < 256)

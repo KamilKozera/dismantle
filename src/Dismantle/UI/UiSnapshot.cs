@@ -41,7 +41,8 @@ internal static class UiSnapshot
         store.Config.Language = lang;
         Loc.Instance.SetLanguage(lang);
         var controller = new FocusController(store.Config);
-        var host = new SettingsHost(store, controller, () => Loc.Instance.SetLanguage(store.Config.Language), cfg => controller.ApplyConfig(cfg), () => { });
+        var host = new SettingsHost(store, controller, () => Loc.Instance.SetLanguage(store.Config.Language), cfg => controller.ApplyConfig(cfg), () => { },
+            CaptureKey: _ => () => { }); // przycisk "Inny klawisz…" widoczny jak w programie
         string suffix = $"{lang}-{(dark ? "dark" : "light")}";
 
         // ---- Ustawienia ----
