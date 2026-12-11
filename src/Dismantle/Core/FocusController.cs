@@ -373,6 +373,13 @@ public sealed class FocusController
         Changed?.Invoke();
     }
 
+    /// <summary>Kolor przyciemnienia aktywnego profilu (#RRGGBB), np. czarny albo biały z menu w zasobniku.</summary>
+    public void SetDimColor(string color)
+    {
+        lock (_lock) _profile.DimColor = color;
+        Changed?.Invoke();
+    }
+
     /// <summary>
     /// Kółko myszy z klawiszem Dismantle. Zwraca informację do pokazania na ekranie (albo null, gdy nic się nie zmieniło).
     /// </summary>

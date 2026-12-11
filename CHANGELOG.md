@@ -3,6 +3,12 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Black or white dimming: a Black / White switch in each profile (Settings > Profiles, next to the dimming
+  strength) and in the tray menu under Dimming. The dim color list in "More options" now has white too.
+
 ## [1.0.0] - first public release
 
 ### Focus modes

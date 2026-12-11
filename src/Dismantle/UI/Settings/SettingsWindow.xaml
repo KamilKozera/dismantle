@@ -184,6 +184,18 @@
                                     <Border x:Name="SizeDivider" Style="{StaticResource DividerStyle}" />
                                 </StackPanel>
                                 <local:SliderRow x:Name="OpacityRow" Header="{l:T profiles.opacity}" Hint="{l:T profiles.opacity.hint}" Minimum="0" Maximum="100" Step="1" Unit="%" />
+                                <Border Style="{StaticResource DividerStyle}" />
+                                <!-- Czarne albo białe przyciemnienie; inne kolory w sekcji Więcej -->
+                                <DockPanel x:Name="DimTonePanel" Margin="0,12">
+                                    <Border DockPanel.Dock="Right" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                            Background="{DynamicResource ControlFillColorDefaultBrush}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="DimBlack" Style="{StaticResource SegmentStyle}" Content="{l:T color.black}" />
+                                            <RadioButton x:Name="DimWhite" Style="{StaticResource SegmentStyle}" Content="{l:T color.white}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{l:T profiles.dimColor}" VerticalAlignment="Center" />
+                                </DockPanel>
                             </StackPanel>
                         </Border>
 
@@ -211,7 +223,7 @@
                                 </DockPanel>
                                 <Border x:Name="RulerSpanDivider" Style="{StaticResource DividerStyle}" />
                                 <local:ColorRow x:Name="DimColorRow" Header="{l:T profiles.dimColor}"
-                                                Presets="color.black=#000000;color.graphite=#1C1C1E;color.gray=#3A3A3C;color.navy=#0B1220;color.sepia=#1E1408;color.forest=#0D1A12" />
+                                                Presets="color.black=#000000;color.white=#FFFFFF;color.graphite=#1C1C1E;color.gray=#3A3A3C;color.navy=#0B1220;color.sepia=#1E1408;color.forest=#0D1A12" />
                                 <Border Style="{StaticResource DividerStyle}" />
                                 <local:SliderRow x:Name="RadiusRow" Header="{l:T profiles.radius}" Minimum="0" Maximum="200" Step="1" Unit="px" />
                                 <Border Style="{StaticResource DividerStyle}" />

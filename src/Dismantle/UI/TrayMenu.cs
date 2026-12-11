@@ -22,6 +22,7 @@ internal sealed record TrayMenuActions(
     Action<int> SelectProfile,
     Action<FocusMode> SetMode,
     Action<double> SetOpacity,
+    Action<string> SetDimColor,
     Action ToggleAxis,
     Action TogglePin,
     Action OpenSettings,
@@ -78,7 +79,16 @@ internal static class TrayMenu
         modes.DropDownItems.Add(new ToolStripMenuItem(Loc.T("tray.mode.next")) { ShortcutKeyDisplayString = $"{key}+M", Enabled = false });
         menu.Items.Add(modes);
 
+        // Przyciemnienie: czarne albo białe, potem siła.
         var opacity = ModernMenuRenderer.Item(Loc.T("tray.strength"), new ModernMenuRenderer.ItemIcon(Glyphs.Eye, null));
+        bool light = ColorUtil.IsLight(s.Active.DimColor);
+        foreach (var (name, color, isChecked) in new[] { ("color.black", ColorUtil.Black, !light), ("color.white", ColorUtil.White, light) })
+        {
+            var item = new ToolStripMenuItem(Loc.T(name)) { Checked = isChecked };
+            item.Click += (_, _) => a.SetDimColor(color);
+            opacity.DropDownItems.Add(item);
+        }
+        opacity.DropDownItems.Add(new ToolStripSeparator());
         foreach (var value in new[] { 0.4, 0.55, 0.7, 0.8, 0.9 })
         {
             var item = new ToolStripMenuItem($"{value * 100:0}%") { Checked = Math.Abs(s.Active.DimOpacity - value) < 0.026 };

@@ -127,6 +127,13 @@ public sealed class Profile
 
 public static class ColorUtil
 {
+    /// <summary>Kolory prostego wyboru "czarne albo białe przyciemnienie".</summary>
+    public const string Black = "#000000", White = "#FFFFFF";
+
+    /// <summary>Czy kolor jest jasny (jasne przyciemnienie zamiast ciemnego). Nieczytelny kolor liczy się jako ciemny.</summary>
+    public static bool IsLight(string? text) =>
+        TryParse(text, out var c) && 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B > 0.5;
+
     /// <summary>Parsuje kolor w formacie #RRGGBB lub #RGB do składowych 0..1.</summary>
     public static bool TryParse(string? text, out (float R, float G, float B) color)
     {
