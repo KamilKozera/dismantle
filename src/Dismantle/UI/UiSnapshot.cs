@@ -205,7 +205,7 @@ internal static class UiSnapshot
         var cfg = store.Config;
         var state = new TrayMenuState(true, true, controller.Profile, controller.Mode, cfg.Profiles,
             Input.DismantleKeyHandler.KeyDisplayName(cfg.DismantleKey), AxisLock.None, false);
-        var noop = new TrayMenuActions(() => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { }, () => { }, () => { }, () => { });
+        var noop = new TrayMenuActions(() => { }, _ => { }, _ => { }, _ => { }, _ => { }, () => { }, () => { }, () => { }, () => { }, () => { });
         TrayMenu.Populate(menu, renderer, state, noop);
         menu.CreateControl();
         var size = menu.GetPreferredSize(System.Drawing.Size.Empty);

@@ -107,6 +107,9 @@ public partial class SettingsWindow
             OffsetYRow.SetSilently(p.OffsetY);
             OpacityRow.SetSilently(Math.Round(p.DimOpacity * 100));
             DimColorRow.SetSilently(p.DimColor);
+            bool light = ColorUtil.IsLight(p.DimColor);
+            DimBlack.IsChecked = !light;
+            DimWhite.IsChecked = light;
             RadiusRow.SetSilently(p.CornerRadius);
             FeatherRow.SetSilently(p.Feather);
             BorderWidthRow.SetSilently(p.BorderWidth);
@@ -175,6 +178,32 @@ public partial class SettingsWindow
         UpButton.IsEnabled = idx > 0;
         DownButton.IsEnabled = idx >= 0 && idx < cfg.Profiles.Count - 1;
         DuplicateButton.IsEnabled = idx >= 0;
+    }
+
+    /// <summary>Czarne albo białe przyciemnienie. Ciemny kolor (np. granat) zostaje, gdy wybierasz "czarne".</summary>
+    private void SetDimTone(string color)
+    {
+        if (_loading || _selected is null || ColorUtil.IsLight(_selected.DimColor) == ColorUtil.IsLight(color)) return;
+        EditProfile(p => p.DimColor = color);
+        DimColorRow.SetSilently(color);
+    }
+
+    /// <summary>Przełącznik czarne/białe zgodny z kolorem wybranym w sekcji Więcej.</summary>
+    private void SyncDimTone()
+    {
+        if (_selected is null) return;
+        bool prev = _loading;
+        _loading = true;
+        try
+        {
+            bool light = ColorUtil.IsLight(_selected.DimColor);
+            DimBlack.IsChecked = !light;
+            DimWhite.IsChecked = light;
+        }
+        finally
+        {
+            _loading = prev;
+        }
     }
 
     private void SetUnit(TextUnit unit)
@@ -312,7 +341,13 @@ public partial class SettingsWindow
         OffsetXRow.ValueCommitted += (_, v) => EditProfile(p => p.OffsetX = v);
         OffsetYRow.ValueCommitted += (_, v) => EditProfile(p => p.OffsetY = v);
         OpacityRow.ValueCommitted += (_, v) => EditProfile(p => p.DimOpacity = v / 100.0);
-        DimColorRow.ValueCommitted += (_, v) => EditProfile(p => p.DimColor = v);
+        DimColorRow.ValueCommitted += (_, v) =>
+        {
+            EditProfile(p => p.DimColor = v);
+            SyncDimTone();
+        };
+        DimBlack.Checked += (_, _) => SetDimTone(ColorUtil.Black);
+        DimWhite.Checked += (_, _) => SetDimTone(ColorUtil.White);
         RadiusRow.ValueCommitted += (_, v) => EditProfile(p => p.CornerRadius = v);
         FeatherRow.ValueCommitted += (_, v) => EditProfile(p => p.Feather = v);
         BorderWidthRow.ValueCommitted += (_, v) => EditProfile(p =>

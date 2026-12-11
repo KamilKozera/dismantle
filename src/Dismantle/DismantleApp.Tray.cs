@@ -47,6 +47,14 @@ internal sealed partial class DismantleApp
                 _store.RequestSave();
                 _settings?.RefreshValues();
             },
+            SetDimColor: color =>
+            {
+                // Ciemny kolor zostaje (np. granat), gdy wybierasz "czarne"; zmienia się tylko przy zmianie jasności.
+                if (ColorUtil.IsLight(_controller.Profile.DimColor) == ColorUtil.IsLight(color)) return;
+                _controller.SetDimColor(color);
+                _store.RequestSave();
+                _settings?.RefreshValues();
+            },
             ToggleAxis: () => DoAction(DismantleAction.ToggleAxisLock, -1),
             TogglePin: () => DoAction(DismantleAction.ToggleFreeze, -1),
             OpenSettings: OpenSettings,
