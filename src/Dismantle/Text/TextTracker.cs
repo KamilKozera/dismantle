@@ -38,7 +38,7 @@ internal sealed class TextTracker : IDisposable
     private readonly Func<TextRequest> _request;
     private readonly Action _updated;
     private OcrService? _ocr;          // tworzony przy pierwszym użyciu (model języka zajmuje pamięć)
-    private string? _ocrKey;
+    private (string? Ocr, string? Ui) _ocrLanguages; // języki, z którymi powstał _ocr
     private readonly AutoResetEvent _wake = new(false);
     private readonly Thread _thread;
     private readonly CaptureSurface _surface = new(); // jeden bufor zrzutu na wszystkie sprawdzenia i OCR
@@ -138,7 +138,6 @@ internal sealed class TextTracker : IDisposable
                 {
                     Log.Debug(LogCat.Ocr, "OCR engine released after 2 minutes outside text mode");
                     _ocr = null;
-                    _ocrKey = null;
                     _snapshot = null;
                     MemoryTrimmer.TrimSoon();
                 }
@@ -165,11 +164,11 @@ internal sealed class TextTracker : IDisposable
         if (req.Monitors.Count == 0) return;
 
         // Silnik OCR powstaje przy pierwszym użyciu albo po zmianie języka w ustawieniach.
-        var key = $"{req.OcrLanguage}|{req.UiLanguage}";
-        if (_ocr is null || key != _ocrKey)
+        var languages = (req.OcrLanguage, req.UiLanguage);
+        if (_ocr is null || languages != _ocrLanguages)
         {
             _ocr = new OcrService(req.OcrLanguage, req.UiLanguage);
-            _ocrKey = key;
+            _ocrLanguages = languages;
             _snapshot = null;
             if (_ocr.Available)
                 Log.Info(LogCat.Ocr, "OCR engine created", new { language = _ocr.LanguageTag, requested = req.OcrLanguage, uiLanguage = req.UiLanguage });
@@ -261,7 +260,7 @@ internal sealed class TextTracker : IDisposable
         var current = _current;
         if (!unitChanged && current is not null && current.Unit == req.Unit &&
             _selectionVersion == _snapshotVersion && Math.Abs(_selectionPad - pad) < 0.5 &&
-            current.Rects.Any(r => r.Contains(x, y)))
+            ContainsPoint(current.Rects, x, y))
             return;
 
         var sel = TextLayout.SelectAt(_snapshot, x, y, req.Unit, pad);
@@ -276,6 +275,14 @@ internal sealed class TextTracker : IDisposable
             return;
         }
         Publish(sel);
+    }
+
+    /// <summary>Czy punkt leży w którymś prostokącie (pętla zamiast LINQ: to sprawdzenie jest w każdym takcie).</summary>
+    private static bool ContainsPoint(IReadOnlyList<RectD> rects, double x, double y)
+    {
+        for (int i = 0; i < rects.Count; i++)
+            if (rects[i].Contains(x, y)) return true;
+        return false;
     }
 
     private void Publish(TextSelection? sel)
