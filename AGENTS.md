@@ -212,6 +212,8 @@ Patterns (`src/Dismantle/Diagnostics/Diag.cs`):
 - Messages should say what happened, with the values involved, and what to do next. Put variable data in `data`,
   not only in the message.
 - Exceptions are never swallowed silently: use `Diag.Expected` (normal), `Diag.Unexpected` (bug) or rethrow.
+- Commit messages (subject and body) are in English. Don't add `Co-Authored-By` lines or other AI attribution
+  to commits.
 - Keep idle resource use low: the app waits in the tray most of the time (lazy OCR engine, GPU device and WPF).
 - Style is defined in `.editorconfig`. Before a commit, check for unused code and usings:
 
