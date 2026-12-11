@@ -448,9 +448,6 @@ internal sealed class DismantleKeyHandler : IDisposable
     /// <summary>Kod klawisza z config.json; nieznana albo niedozwolona nazwa (np. litera) → prawy Ctrl.</summary>
     public static int ParseKey(string? name) => TryParseKey(name, out var vk) && CanBeDismantleKey(vk) ? vk : 0xA3;
 
-    /// <summary>Czy nazwa klawisza jest znana (bez cichego zastępowania prawym Ctrl) - do walidacji.</summary>
-    public static bool IsKnownKey(string? name) => !string.IsNullOrWhiteSpace(name) && TryParseKey(name, out _);
-
     /// <summary>Znana nazwa klawisza, który może być klawiszem Dismantle (pusta = domyślny prawy Ctrl).</summary>
     public static bool IsAllowedKey(string? name) => TryParseKey(name, out var vk) && CanBeDismantleKey(vk);
 

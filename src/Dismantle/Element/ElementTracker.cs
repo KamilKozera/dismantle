@@ -197,7 +197,7 @@ internal sealed class ElementTracker : IDisposable
         int nav = Interlocked.Exchange(ref _pendingNav, 0);
         if (nav != 0)
         {
-            NavigateSibling(nav, pad, monitor.Scale, mouse);
+            NavigateSibling(nav, pad, mouse);
             return;
         }
 
@@ -280,7 +280,7 @@ internal sealed class ElementTracker : IDisposable
         }
     }
 
-    private void NavigateSibling(int dir, double pad, double scale, Win32.POINT mouse)
+    private void NavigateSibling(int dir, double pad, Win32.POINT mouse)
     {
         ElementInfo? from;
         lock (_lock)

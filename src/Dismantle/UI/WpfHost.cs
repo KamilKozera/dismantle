@@ -40,9 +40,6 @@ internal static class WpfHost
     /// <summary>Styl ze wspólnego słownika (Styles.xaml).</summary>
     public static Style Style(string key) => (Style)Application.Current.FindResource(key);
 
-    /// <summary>Zasób motywu (np. pędzel "TextFillColorSecondaryBrush").</summary>
-    public static object Resource(string key) => Application.Current.FindResource(key);
-
     /// <summary>Powiąż tekst z tłumaczeniem - zmieni się sam po zmianie języka.</summary>
     public static T Localized<T>(this T element, DependencyProperty property, string key) where T : FrameworkElement
     {

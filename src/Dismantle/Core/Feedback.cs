@@ -34,7 +34,6 @@ public static class Glyphs
     public const string Delete = "";
     public const string Up = "";
     public const string Down = "";
-    public const string Folder = "";
     public const string Document = "";
     public const string Text = "";
 }
