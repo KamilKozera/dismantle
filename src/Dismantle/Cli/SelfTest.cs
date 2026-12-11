@@ -65,6 +65,7 @@ internal static partial class SelfTest
             ("config: validator finds broken files", "src/Dismantle/Config/ConfigValidator.cs", Validator),
             ("config: every field formats and parses back", "src/Dismantle/Config/ConfigSchema.cs", SchemaRoundTrip),
             ("config: units, percentages and aliases", "src/Dismantle/Config/ConfigSchema.cs", SchemaParsing),
+            ("config: default profile names follow the language", "src/Dismantle/Config/AppConfig.cs", DefaultProfileNames),
             ("text: sentences and abbreviations", "src/Dismantle/Text/TextLayout.cs", Sentences),
             ("text: paragraphs from line spacing", "src/Dismantle/Text/TextLayout.cs", Paragraphs),
             ("errors: catalog is consistent", "src/Dismantle/Diagnostics/Errors.cs", ErrorCatalog),
@@ -208,6 +209,28 @@ internal static partial class SelfTest
         var validation = ConfigValidator.Validate(json);
         c.True(validation.Issues.Count == 0, $"default config has validation issues: {string.Join("; ", validation.Issues.Select(i => $"{i.Path}: {i.Message}"))}");
         c.Detail = $"{original.Profiles.Count} default profiles";
+    }
+
+    private static void DefaultProfileNames(Checker c)
+    {
+        var en = Loc.StringsFor("en");
+        var pl = Loc.StringsFor("pl");
+        var cfg = AppConfig.CreateDefault();
+        c.Equal(en["profile.default.outlined"], cfg.Profiles[0].Name, "the first default profile");
+
+        // Ustawienia z polskiej wersji: dwie nazwy domyślne po polsku, jedna zmieniona przez użytkownika.
+        cfg.Profiles[0].Name = pl["profile.default.outlined"];
+        cfg.Profiles[1].Name = pl["profile.default.spotlight"];
+        cfg.Profiles[2].Name = "My own profile";
+        cfg.ActiveProfile = cfg.Profiles[1].Name;
+        cfg.Language = "en";
+        c.True(cfg.TranslateDefaultProfileNames(), "Polish default names were not translated to English");
+        c.Equal(en["profile.default.outlined"], cfg.Profiles[0].Name, "profile 1 after switching to English");
+        c.Equal(en["profile.default.spotlight"], cfg.Profiles[1].Name, "profile 2 after switching to English");
+        c.Equal("My own profile", cfg.Profiles[2].Name, "a renamed profile keeps its name");
+        c.Equal(cfg.Profiles[1].Name, cfg.ActiveProfile, "the active profile follows the new name");
+        c.True(!cfg.TranslateDefaultProfileNames(), "a second call renamed profiles again");
+        c.Detail = "pl → en, renamed profiles kept";
     }
 
     private static void Validator(Checker c)

@@ -62,7 +62,11 @@ public partial class TourWindow : Window
         LanguageBox.SelectionChanged += (_, _) =>
         {
             if (_loading || LanguageBox.SelectedItem is not ComboBoxItem { Tag: string code }) return;
-            _host.Controller.Edit(cfg => cfg.Language = code);
+            _host.Controller.Edit(cfg =>
+            {
+                cfg.Language = code;
+                cfg.TranslateDefaultProfileNames();
+            });
             _host.Store.RequestSave();
             _host.GeneralChanged();
         };

@@ -368,6 +368,7 @@ internal static partial class Commands
                 if (ctx.Args["code"] is { } code)
                 {
                     cfg.Language = code.ToLowerInvariant();
+                    cfg.TranslateDefaultProfileNames();
                     ctx.Commit();
                 }
                 return new
