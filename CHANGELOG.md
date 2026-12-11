@@ -3,11 +3,35 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.1] - 2026-12-11
+
+### Added
+- **Black or white dimming**: a Black / White switch in each profile (Settings > Profiles, next to the dimming
+  strength) and in the tray menu under Dimming. The dim color list in "More options" has white too.
+- **Any key as the Dismantle key**: Settings > Keyboard & mouse > "Other key…", then press the key. Keys you type
+  with (letters, digits, space, punctuation, Enter, Tab, Backspace, Esc, arrows) are refused. The list also offers
+  Caps Lock, and `dismantle config set dismantleKey` accepts names such as LeftCtrl, RightAlt or F5.
+- Every release also has `Dismantle-setup.exe` and `Dismantle-win-x64-portable.zip`, so
+  `https://github.com/KamilKozera/dismantle/releases/latest/download/Dismantle-setup.exe` always downloads the
+  newest installer.
+- `dismantle --dev dev bench` measures how long the profile preview in Settings takes to draw a frame.
 
 ### Changed
-- New logo: one calm ribbon of warm light on a slate tile, simpler and easier to read in the tray. The app icon,
-  tray icon, settings window, installer, README and social preview use it.
+- **New logo**: one calm ribbon of warm light on a slate tile, simpler and easier to see in the tray. The app icon,
+  tray icon, windows, installer, README and social preview use it.
+- Default profiles that were never renamed follow the app language: switching the language, or starting with
+  settings saved in another language, translates their names. Renamed profiles keep their names.
+- "Outlined spotlight" is the first default profile (<kbd>Right Ctrl</kbd> + <kbd>1</kbd>) and the one a new
+  install starts with. Existing profile lists keep their order.
+- The profile preview in Settings draws 2 to 4 times faster (on all processor cores), so moving a slider or the
+  mouse over it no longer stutters, even in a wide window at 150% scaling.
+- The tray submenu "Dimming strength" is now "Dimming", because it also holds Black / White.
+
+### Fixed
+- The on-screen hint no longer flickers while you resize the bright area with the Dismantle key and the wheel or by
+  dragging: it stays in place and only its text changes.
+- A Dismantle key that isn't Ctrl, Shift, Alt or Windows (Menu, Insert, Scroll Lock, Caps Lock, F13…) no longer also
+  does its usual job, such as opening the context menu or switching insert mode.
 
 ## [1.0.0] - first public release
 
