@@ -1,15 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- Dismantle logo "focus window" (grid 256 x 256). The app draws the same shapes in src/Dismantle/UI/IconFactory.cs. -->
+  <!-- Dismantle logo "stream" (grid 256 x 256): one calm ribbon of warm light on a slate tile. The app draws the same shapes in src/Dismantle/UI/IconFactory.cs. -->
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22303B"/><stop offset="1" stop-color="#151D25"/></linearGradient>
-    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><feGaussianBlur stdDeviation="10"/></filter>
+    <linearGradient id="fade" x1="8" y1="0" x2="248" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F7EBD3" stop-opacity="0"/>
+      <stop offset="0.28" stop-color="#F7EBD3"/>
+      <stop offset="0.72" stop-color="#F7EBD3"/>
+      <stop offset="1" stop-color="#F7EBD3" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><feGaussianBlur stdDeviation="9"/></filter>
+    <clipPath id="tile"><rect x="8" y="8" width="240" height="240" rx="60"/></clipPath>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
-  <g stroke="#4C6A76" stroke-width="14" stroke-linecap="round">
-    <line x1="60" y1="70" x2="196" y2="70"/>
-    <line x1="60" y1="186" x2="164" y2="186"/>
+  <rect x="8" y="8" width="240" height="240" rx="60" fill="#22303C"/>
+  <g clip-path="url(#tile)" fill="none" stroke="url(#fade)">
+    <path d="M 8 146 C 92 146, 164 112, 248 112" stroke-width="58" opacity="0.35" filter="url(#glow)"/>
+    <path d="M 8 146 C 92 146, 164 112, 248 112" stroke-width="28"/>
   </g>
-  <rect x="34" y="98" width="188" height="60" rx="26" fill="#FFE3A3" opacity="0.55" filter="url(#glow)"/>
-  <rect x="34" y="98" width="188" height="60" rx="26" fill="#FFF3D9"/>
-  <line x1="62" y1="128" x2="178" y2="128" stroke="#22303B" stroke-width="14" stroke-linecap="round" opacity="0.75"/>
 </svg>
