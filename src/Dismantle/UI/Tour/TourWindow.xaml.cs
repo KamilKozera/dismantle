@@ -4,7 +4,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
 using Dismantle.Config;
 using Dismantle.Diagnostics;
 using Dismantle.Input;
@@ -40,8 +39,7 @@ public partial class TourWindow : Window
         _openSettings = openSettings;
         InitializeComponent();
 
-        using (var icon = IconFactory.Create(true, 64))
-            Icon = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        Icon = IconFactory.WindowIcon();
 
         _pages = [WelcomePage, KeyPage, ModesPage, AdjustPage, DonePage];
         _samples = AppConfig.CreateDefaultProfiles()

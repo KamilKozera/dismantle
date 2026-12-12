@@ -347,7 +347,7 @@ internal static partial class Commands
     /// <summary>Arkusz podglądu logo: każdy rozmiar, włączone i wyłączone, na ciemnym i jasnym tle.</summary>
     private static void WriteIconPreview(string path)
     {
-        int[] sizes = [16, 20, 24, 32, 48, 64, 128, 256];
+        int[] sizes = [16, 20, 22, 24, 26, 28, 32, 40, 48, 64, 128, 256];
         int pad = 16, width = sizes.Sum() + pad * (sizes.Length + 1), row = 256 + pad * 2;
         using var sheet = new System.Drawing.Bitmap(width, row * 3);
         using (var g = System.Drawing.Graphics.FromImage(sheet))

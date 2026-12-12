@@ -236,7 +236,7 @@ src/Dismantle/
   Localization/                 translations (one JSON file per language)
   UI/                           tray menu, on-screen hints, settings window, quick tour, shared styles
 build/                          packaging script, Inno Setup installer
-docs/brand/logo.svg             the logo (the app draws it in UI/IconFactory.cs)
+docs/brand/                     the logo: logo.svg, logo-off.svg, small/ (pixel designs, 16-40 px); the app draws it in UI/IconFactory.cs
 docs/demo/                      the animation at the top of this page (make_demo_gif.py)
 tests/test-page/                a page with tricky cases for the text mode
 ```

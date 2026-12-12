@@ -17,7 +17,7 @@
     <RootNamespace>Dismantle</RootNamespace>
     <AssemblyName>Dismantle</AssemblyName>
     <!-- Przy wydaniu z GitHuba wersję nadpisuje tag (np. v1.2.0 → 1.2.0). -->
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>Dismantle</Product>
     <Authors>Kamil Kozera</Authors>
     <Company>Kamil Kozera</Company>

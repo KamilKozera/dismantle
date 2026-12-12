@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
-using System.Windows.Media.Imaging;
 using Dismantle.Config;
 using Dismantle.Core;
 using Dismantle.Diagnostics;
@@ -38,13 +37,12 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         _snapshot = Store.TakeSnapshot();
 
-        using (var icon = IconFactory.Create(true, 64))
-        {
-            var source = Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-            Icon = source;
-            BrandIcon.Source = source;
-            AboutIcon.Source = source;
-        }
+        // Ikona okna ze wszystkimi rozmiarami, a logo w nagłówku i w "O programie" rysowane w pikselach ekranu
+        // (od nowa po zmianie skali, np. po przeniesieniu okna na inny monitor).
+        Icon = IconFactory.WindowIcon();
+        UpdateLogos();
+        Loaded += (_, _) => UpdateLogos();
+        DpiChanged += (_, _) => UpdateLogos();
 
         _pages = new()
         {
@@ -139,6 +137,13 @@ public partial class SettingsWindow : Window
             SelectComboTag(HomeProfileBox, p);
             _loading = prev;
         }
+    }
+
+    private void UpdateLogos()
+    {
+        double scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        BrandIcon.Source = IconFactory.ForWpf(26, scale);
+        AboutIcon.Source = IconFactory.ForWpf(64, scale);
     }
 
     private void BuildNavigation()
