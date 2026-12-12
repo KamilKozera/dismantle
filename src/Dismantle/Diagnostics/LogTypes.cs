@@ -81,9 +81,6 @@ public static class LogSettings
     /// <summary>Poziom dla kategorii bez własnego ustawienia.</summary>
     public static LogLevel Default => (LogLevel)s_default;
 
-    /// <summary>Kategorie z własnym poziomem.</summary>
-    public static IReadOnlyDictionary<string, LogLevel> Categories => s_categories;
-
     /// <summary>Wpisy także na stderr (CLI z --verbose, tryb deweloperski w konsoli).</summary>
     public static bool Console { get; set; }
 

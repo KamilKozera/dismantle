@@ -41,6 +41,7 @@ public sealed class ProfilePreview : FrameworkElement
     private Rect _reader, _notes, _heading, _image, _notesList;
     private double _virtualHeight;
     private double _layoutForHeight = -1;
+    private DrawingGroup? _desktop; // pulpit z oknami i tekstem: rysowany raz na układ, potem tylko odtwarzany
 
     private Profile? _profile;
     private FocusMode? _modeOverride;
@@ -159,6 +160,7 @@ public sealed class ProfilePreview : FrameworkElement
         double vh = ActualHeight / s;
         if (Math.Abs(vh - _layoutForHeight) < 0.5) return false;
         _layoutForHeight = vh;
+        _desktop = null; // nowy układ - pulpit narysuje się od nowa
         _virtualHeight = vh;
 
         _reader = new Rect(40, 34, 840, Math.Max(200, vh - 34 - 30));
@@ -496,8 +498,16 @@ public sealed class ProfilePreview : FrameworkElement
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), 8, 8));
 
         // 1. Przykładowy pulpit z dwoma oknami
+        // Pulpit się nie zmienia (setki zaokrąglonych "słów"), więc nie budujemy go od nowa co klatkę
+        // przy ruchu myszy nad podglądem - tylko odtwarzamy gotowy rysunek.
+        if (_desktop is null)
+        {
+            _desktop = new DrawingGroup();
+            using (var desktop = _desktop.Open()) DrawDesktop(desktop);
+            _desktop.Freeze();
+        }
         dc.PushTransform(new ScaleTransform(s, s));
-        DrawDesktop(dc);
+        dc.DrawDrawing(_desktop);
         dc.Pop();
 
         // 2. Przyciemnienie - piksel po pikselu, jak shader nakładki

@@ -423,6 +423,23 @@ internal static partial class Commands
         };
         yield return new CommandDef
         {
+            Path = "dev uia",
+            Group = group,
+            Summary = "Check the element chain with and without the UI Automation cache on a test window off screen, and time both",
+            Details = "Starts a second process with its own window outside the visible screen for a few seconds (like a real program under the mouse, every query crosses processes), so nothing appears and no other program is read. The chains must be the same; the cached one asks once per element instead of four or five times.",
+            DevOnly = true,
+            Options =
+            [
+                new OptDef { Name = "rounds", Value = "n", Help = "Chains per measurement (default 50)." },
+                new OptDef { Name = "serve", Help = "Internal: only open the test window and print its handle (the measuring process starts this)." },
+            ],
+            Examples = ["dismantle --dev dev uia --rounds 100"],
+            Run = ctx => ctx.Args.Flag("serve")
+                ? Element.ElementDiagnostics.ServeTestWindow()
+                : Element.ElementDiagnostics.CompareCache(ctx.Args.Int("rounds", 50, 1, 2000)),
+        };
+        yield return new CommandDef
+        {
             Path = "dev throw",
             Group = group,
             Summary = "Raise a test error in the running app to check logging, fail-fast and crash reports",

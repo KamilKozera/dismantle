@@ -3,6 +3,20 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Text mode checks the screen with one reused capture buffer instead of allocating about 26 MB every 0.35 s, so
+  .NET garbage collection no longer pauses the overlay while you read. Each text recognition makes one image copy
+  less.
+- Element mode gets each element's rectangle, type and name together with the element (one UI Automation request
+  instead of four or five), about 20 fewer calls to the program under the mouse for a typical chain.
+- The render loop, the text recognition loop and the profile preview no longer allocate memory on every frame.
+
+### Fixed
+- `$x = dismantle start` (or `dismantle start | ...`) no longer waits until the tray app quits.
+- Screen captures wait until Windows has finished copying the pixels before reading them.
+
 ## [1.0.1] - 2026-12-11
 
 ### Added

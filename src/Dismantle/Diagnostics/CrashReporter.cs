@@ -77,7 +77,7 @@ public static class CrashReporter
         string? path = null;
         try
         {
-            path = WriteReport(error, ex, where, fatal);
+            path = WriteReport(error, where, fatal);
         }
         catch (Exception writeFailure)
         {
@@ -91,7 +91,7 @@ public static class CrashReporter
         return (error, path);
     }
 
-    private static string WriteReport(DismantleError error, Exception ex, string where, bool fatal)
+    private static string WriteReport(DismantleError error, string where, bool fatal)
     {
         Directory.CreateDirectory(Util.AppPaths.CrashDirectory);
         var path = Path.Combine(Util.AppPaths.CrashDirectory, $"crash-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json");
