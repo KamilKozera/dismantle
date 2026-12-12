@@ -38,10 +38,14 @@ internal static partial class Commands
                 var exe = Path.Combine(AppContext.BaseDirectory, "Dismantle.exe");
                 if (!File.Exists(exe))
                     throw Fail.Because(ErrorCodes.StartFailed, $"Dismantle.exe was not found next to the CLI ({AppContext.BaseDirectory}).", data: new { expected = exe });
-                var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory };
-                if (ctx.Args.Flag("on")) psi.ArgumentList.Add("--on");
-                if (ctx.Args.Flag("tour")) psi.ArgumentList.Add("--tour");
-                if (Dev.Enabled) psi.ArgumentList.Add("--dev");
+                // Przez ShellExecute, a nie CreateProcess z dziedziczeniem uchwytów: inaczej program w zasobniku dostaje
+                // kopię wyjścia CLI i skrypt, który je przechwytuje ($x = dismantle start, dismantle start | ...), czeka,
+                // aż program się zamknie. Zmienne środowiska (DISMANTLE_CONFIG_DIR z --config-dir) i tak przechodzą.
+                var flags = new List<string>();
+                if (ctx.Args.Flag("on")) flags.Add("--on");
+                if (ctx.Args.Flag("tour")) flags.Add("--tour");
+                if (Dev.Enabled) flags.Add("--dev");
+                var psi = new ProcessStartInfo(exe, string.Join(' ', flags)) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory };
 
                 var launch = Stopwatch.StartNew();
                 Process process;
