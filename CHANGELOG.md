@@ -3,6 +3,15 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-12-12
+
+### Changed
+- **New logo**: five lines of a paragraph on a dark tile, and only one of them is lit, which is what Dismantle
+  does. While dimming is off, the tray icon shows the same lines in grey. Small sizes (16 to 40 px, for the
+  tray, menus and Explorer) are drawn pixel by pixel from their own designs, so they stay sharp.
+- The logo in the settings window and in About is drawn at the screen's scale, and window icons include every
+  size, so the title bar and the taskbar no longer show a shrunk, blurry logo.
+
 ## [1.0.2] - 2026-12-12
 
 Faster and lighter in use; nothing changes in how Dismantle looks or works.
