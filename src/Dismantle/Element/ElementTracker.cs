@@ -230,8 +230,12 @@ internal sealed class ElementTracker : IDisposable
         _lastRefresh = Stopwatch.GetTimestamp();
         _lastFullQuery = _lastRefresh;
 
-        var deepest = AutomationElement.FromPoint(new System.Windows.Point(mouse.X, mouse.Y));
-        if (deepest is null || deepest.Current.ProcessId == Environment.ProcessId)
+        var cache = CreateChainCache();
+        AutomationElement? deepest;
+        using (cache.Activate())
+            deepest = AutomationElement.FromPoint(new System.Windows.Point(mouse.X, mouse.Y)); // od razu z prostokątem, rodzajem, nazwą i procesem
+        if (deepest is not null) deepest = WithCache(deepest, cache);
+        if (deepest is null || deepest.Cached.ProcessId == Environment.ProcessId)
         {
             // Pod kursorem nasze okno (np. podpowiedź) - zostaw poprzedni wynik.
             return;
@@ -294,14 +298,15 @@ internal sealed class ElementTracker : IDisposable
         var root = AutomationElement.RootElement;
         AutomationElement? sibling = null;
         AutomationElement? level = from.Element;
+        var cache = CreateChainCache(); // sąsiedzi i rodzice przychodzą od razu z prostokątem i rodzajem
         for (int up = 0; up < 4 && level is not null && sibling is null; up++)
         {
             var candidate = level;
             for (int guard = 0; guard < 50; guard++)
             {
-                candidate = dir > 0 ? walker.GetNextSibling(candidate) : walker.GetPreviousSibling(candidate);
+                candidate = dir > 0 ? walker.GetNextSibling(candidate, cache) : walker.GetPreviousSibling(candidate, cache);
                 if (candidate is null) break;
-                var r = SafeRect(candidate);
+                var r = ReadRect(candidate, cached: true);
                 if (r is { } rect && rect.Width >= 4 && rect.Height >= 4)
                 {
                     sibling = candidate;
@@ -309,8 +314,8 @@ internal sealed class ElementTracker : IDisposable
                 }
             }
             if (sibling is not null) break;
-            var parent = walker.GetParent(level);
-            if (parent is null || parent == root || SafeKindIsWindow(parent)) break;
+            var parent = walker.GetParent(level, cache);
+            if (parent is null || parent == root || SafeKindIsWindow(parent, cached: true)) break;
             level = parent;
         }
         if (sibling is null) return;
@@ -359,27 +364,33 @@ internal sealed class ElementTracker : IDisposable
 
     // ---------------- Łańcuch elementów ----------------
 
-    /// <summary>Od elementu w górę do okna najwyższego poziomu (bez pulpitu). Elementy o tym samym prostokącie są łączone.</summary>
-    internal static List<ElementInfo> BuildChain(AutomationElement deepest)
+    /// <summary>
+    /// Od elementu w górę do okna najwyższego poziomu (bez pulpitu). Elementy o tym samym prostokącie są łączone.
+    /// Z <paramref name="useCache"/> (zawsze w programie) każdy element przychodzi od razu z prostokątem, rodzajem
+    /// i nazwą - jedno zapytanie do programu pod kursorem na element zamiast czterech-pięciu. Bez pamięci
+    /// podręcznej tylko do porównania (`dismantle --dev dev uia`).
+    /// </summary>
+    internal static List<ElementInfo> BuildChain(AutomationElement deepest, bool useCache = true)
     {
         var chain = new List<ElementInfo>();
         var walker = TreeWalker.ControlViewWalker;
         var root = AutomationElement.RootElement;
-        AutomationElement? el = deepest;
+        var cache = useCache ? CreateChainCache() : null;
+        AutomationElement? el = cache is null ? deepest : WithCache(deepest, cache);
         for (int depth = 0; el is not null && depth < MaxDepth; depth++)
         {
             if (el == root) break;
-            var rect = SafeRect(el);
+            var rect = ReadRect(el, useCache);
             if (rect is { } r && r.Width >= 2 && r.Height >= 2)
             {
-                var info = new ElementInfo { Element = el, Rect = r, Kind = KindName(el), Name = SafeName(el) };
+                var info = new ElementInfo { Element = el, Rect = r, Kind = KindName(el, useCache), Name = ReadName(el, useCache) };
                 if (chain.Count > 0 && chain[^1].Rect.CloseTo(r, 1.5))
                     chain[^1] = info; // ten sam prostokąt - zostaw bardziej zewnętrzny (zwykle ma lepszy typ)
                 else
                     chain.Add(info);
             }
             AutomationElement? parent;
-            try { parent = walker.GetParent(el); }
+            try { parent = cache is null ? walker.GetParent(el) : walker.GetParent(el, cache); } // z prośbą: rodzic od razu z właściwościami
             catch (Exception ex) when (IsTransient(ex))
             {
                 Diag.Expected(ex, LogCat.Uia, "parent element not available");
@@ -422,11 +433,47 @@ internal sealed class ElementTracker : IDisposable
         return 0;
     }
 
-    private static RectD? SafeRect(AutomationElement el)
+    /// <summary>
+    /// Prośba o pamięć podręczną: wszystko, czego łańcuch potrzebuje o elemencie, w jednym przejściu między
+    /// procesami. Bez niej każdy element to osobne zapytania o prostokąt, rodzaj, nazwę i rodzica - przy
+    /// przeglądarce i głębokim drzewie nawet ~150 na jeden ruch myszy, co spowalnia i Dismantle, i tamten program.
+    /// Nowa przy każdym użyciu (CacheRequest nie jest bezpieczny dla wątków). Tryb Full: element zostaje
+    /// "żywy", więc później można odświeżać jego prostokąt i chodzić po sąsiadach.
+    /// </summary>
+    private static CacheRequest CreateChainCache()
+    {
+        var cache = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full };
+        cache.Add(AutomationElement.BoundingRectangleProperty);
+        cache.Add(AutomationElement.ControlTypeProperty);
+        cache.Add(AutomationElement.LocalizedControlTypeProperty);
+        cache.Add(AutomationElement.NameProperty);
+        cache.Add(AutomationElement.ProcessIdProperty);
+        return cache;
+    }
+
+    /// <summary>Element z pamięcią podręczną (FromPoint przy aktywnej prośbie zwykle już ją ma; inaczej jedno zapytanie).</summary>
+    private static AutomationElement WithCache(AutomationElement el, CacheRequest cache)
     {
         try
         {
-            var r = el.Current.BoundingRectangle;
+            _ = el.Cached.BoundingRectangle;
+            _ = el.Cached.ProcessId;
+            return el;
+        }
+        catch (InvalidOperationException)
+        {
+            return el.GetUpdatedCache(cache); // np. element z diagnostyki albo z wcześniejszego łańcucha
+        }
+    }
+
+    /// <summary>Aktualny prostokąt (odświeżanie po przewinięciu).</summary>
+    private static RectD? SafeRect(AutomationElement el) => ReadRect(el, cached: false);
+
+    private static RectD? ReadRect(AutomationElement el, bool cached)
+    {
+        try
+        {
+            var r = cached ? el.Cached.BoundingRectangle : el.Current.BoundingRectangle;
             if (r.IsEmpty || double.IsInfinity(r.Width) || r.Width <= 0 || r.Height <= 0) return null;
             return new RectD(r.Left, r.Top, r.Right, r.Bottom);
         }
@@ -437,9 +484,9 @@ internal sealed class ElementTracker : IDisposable
         }
     }
 
-    private static bool SafeKindIsWindow(AutomationElement el)
+    private static bool SafeKindIsWindow(AutomationElement el, bool cached)
     {
-        try { return el.Current.ControlType == ControlType.Window; }
+        try { return (cached ? el.Cached.ControlType : el.Current.ControlType) == ControlType.Window; }
         catch (Exception ex) when (IsTransient(ex))
         {
             Diag.Expected(ex, LogCat.Uia, "control type not available");
@@ -447,9 +494,9 @@ internal sealed class ElementTracker : IDisposable
         }
     }
 
-    private static string SafeName(AutomationElement el)
+    private static string ReadName(AutomationElement el, bool cached)
     {
-        try { return el.Current.Name ?? string.Empty; }
+        try { return (cached ? el.Cached.Name : el.Current.Name) ?? string.Empty; }
         catch (Exception ex) when (IsTransient(ex))
         {
             Diag.Expected(ex, LogCat.Uia, "element name not available");
@@ -501,14 +548,14 @@ internal sealed class ElementTracker : IDisposable
         [ControlType.Window.Id] = "window",
     };
 
-    private static string KindName(AutomationElement el)
+    private static string KindName(AutomationElement el, bool cached)
     {
         try
         {
-            var type = el.Current.ControlType;
+            var type = cached ? el.Cached.ControlType : el.Current.ControlType;
             if (type is not null && Kinds.TryGetValue(type.Id, out var key)) return Loc.T("element.kind." + key);
             // Nieznany rodzaj - nazwa, którą podaje sam Windows (w języku systemu).
-            var local = el.Current.LocalizedControlType;
+            var local = cached ? el.Cached.LocalizedControlType : el.Current.LocalizedControlType;
             return string.IsNullOrWhiteSpace(local) ? Loc.T("element.kind.element") : local;
         }
         catch (Exception ex) when (IsTransient(ex))
