@@ -41,7 +41,7 @@ Faster and lighter in use; nothing changes in how Dismantle looks or works.
   with (letters, digits, space, punctuation, Enter, Tab, Backspace, Esc, arrows) are refused. The list also offers
   Caps Lock, and `dismantle config set dismantleKey` accepts names such as LeftCtrl, RightAlt or F5.
 - Every release also has `Dismantle-setup.exe` and `Dismantle-win-x64-portable.zip`, so
-  `https://github.com/KamilKozera/dismantle/releases/latest/download/Dismantle-setup.exe` always downloads the
+  `https://github.com/dismantle-app/dismantle-windows/releases/latest/download/Dismantle-setup.exe` always downloads the
   newest installer.
 - `dismantle --dev dev bench` measures how long the profile preview in Settings takes to draw a frame.
 
