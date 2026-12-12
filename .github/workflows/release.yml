@@ -49,8 +49,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Copies without the version in the name, so these links always download the newest release:
-          #   https://github.com/KamilKozera/dismantle/releases/latest/download/Dismantle-setup.exe
-          #   https://github.com/KamilKozera/dismantle/releases/latest/download/Dismantle-win-x64-portable.zip
+          #   https://github.com/dismantle-app/dismantle-windows/releases/latest/download/Dismantle-setup.exe
+          #   https://github.com/dismantle-app/dismantle-windows/releases/latest/download/Dismantle-win-x64-portable.zip
           Get-ChildItem artifacts -File -Filter 'Dismantle-*-setup.exe' | ForEach-Object { Copy-Item $_.FullName (Join-Path artifacts 'Dismantle-setup.exe') }
           Get-ChildItem artifacts -File -Filter 'Dismantle-*-win-x64-portable.zip' | ForEach-Object { Copy-Item $_.FullName (Join-Path artifacts 'Dismantle-win-x64-portable.zip') }
           gh release create "${{ github.ref_name }}" (Get-ChildItem artifacts -File).FullName `
