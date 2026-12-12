@@ -3,7 +3,13 @@
 All notable changes to Dismantle are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and version numbers follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.2] - 2026-12-12
+
+Faster and lighter in use; nothing changes in how Dismantle looks or works.
+
+### Added
+- `dismantle --dev dev uia` checks the element chain with and without the UI Automation cache on a test window in a
+  second process, off screen.
 
 ### Changed
 - Text mode checks the screen with one reused capture buffer instead of allocating about 26 MB every 0.35 s, so

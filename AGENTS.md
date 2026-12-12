@@ -67,7 +67,7 @@ options, choices, examples, where each command runs) are the source of truth. Ov
 | Settings | `config path`, `config show`, `config get <key>`, `config set <key> <value>`, `config schema`, `config validate [--file]`, `config reload`, `config reset --yes`, `language [code]`, `autostart [on\|off]` |
 | Text and elements | `ocr languages`, `ocr at <x> <y> [--out] [--lang]`, `ocr file <image-or-folder> [--out] [--lang]`, `text`, `uia at <x> <y>`, `element`, `ui snapshot <dir> [--lang] [--theme]` |
 | Logs and crashes | `logs path`, `logs tail [-n] [--level] [--cat] [--code] [--since] [--grep] [--follow]`, `logs level [level] [--cat] [--reset]`, `logs clear --yes`, `crashes`, `crashes show [id\|latest]` |
-| Developer | `dev throw [unexpected\|assert\|crash\|background]` (needs developer mode) |
+| Developer | `dev throw [unexpected\|assert\|crash\|background]`, `dev icon <ico>`, `dev bench` (profile preview frame time), `dev uia` (element chain cache check) - all need developer mode |
 
 Global options: `--json`, `--quiet/-q`, `--verbose/-v` (debug log on stderr, full stacks), `--timeout <ms>`,
 `--config-dir <dir>`, `--dev`, `--log <spec>`, `--no-color`, `--help/-h`.
